@@ -2,6 +2,17 @@
 
 完整的原理、现场证据和排障步骤见 [README 第九章「投屏音频」](README.md#九投屏音频全量音频跟电视走--音量键接管--40-硬上限v110--v112)。
 
+## v1.13（versionCode 14）
+
+- 修「电视音量被拉到 6~9%、两边一起没声」：加静音守卫（建采集后 3 秒不下发音量）
+  + 电视回声抑制（3 秒内同值丢弃）+ 建采集后刷新一次媒体音量
+- 重开采集绕开编码器：只对 `mMic` 的 AudioRecord 做 stop → 220ms → start，
+  并下发 `audio_game_sound_mode_switch=off`；pause/resume 方案会打崩 `:audio` 进程，已弃用
+- 看门狗发现新的 `USAGE_GAME` UID 时延迟 3 秒自动重挂一次（同 UID 15 秒内不重复）
+- 新增调试键 `settings put global eps_audio_repair 1`
+- 更正文档：v1.11/v1.12 的「重挂」在真机上是空操作，bug ① 未修好；
+  实测数据、已排除项写进 README 9.3
+
 ## v1.12（versionCode 13）
 
 - 投屏建立时把电视音量拉到记住的值：默认 10%，硬上限 40%

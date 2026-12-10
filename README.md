@@ -7,9 +7,9 @@
 > 本方案已在真机（M2011K2C / Android 13 / MIUI V140 / V14.0.10.0.TKBCNXM / Magisk）上
 > 反复实测通过。
 
-> **下载**：最新版 **v1.12** ——
-> [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.12) ·
-> [ExtremePowerSaver-v1.12.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.12/ExtremePowerSaver-v1.12.apk)
+> **下载**：最新版 **v1.13** ——
+> [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.13) ·
+> [ExtremePowerSaver-v1.13.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.13/ExtremePowerSaver-v1.13.apk)
 > （debug 签名，覆盖安装可直接升级）
 
 <p>
@@ -119,8 +119,8 @@ W SuperPowerSaveManager: switchSuperPower enter super power :
 
 ```bash
 # MIUI 默认拦截 adb install，用 root 装（或手动传手机点安装）
-# 文件名以 Release 里的为准：ExtremePowerSaver-v1.12.apk
-adb push ExtremePowerSaver-v1.12.apk /data/local/tmp/eps.apk
+# 文件名以 Release 里的为准：ExtremePowerSaver-v1.13.apk
+adb push ExtremePowerSaver-v1.13.apk /data/local/tmp/eps.apk
 adb shell su -c "pm install -r -t /data/local/tmp/eps.apk"
 ```
 
@@ -975,7 +975,7 @@ v1.10 起在 `AudioMixingRule.Builder.addRule/addMixRule` 与
 `MiuiRecorder.createAudioRecord/updateUid` 两处入口把 UID 数组换成「全部已安装 + 系统 UID」，
 并把 usage 规则补到 MEDIA / GAME / UNKNOWN，这就是设置页里的「全量音频」。
 
-### 9.3 两个致命 bug（v1.11 / v1.12 修）
+### 9.3 两个致命 bug（v1.11 / v1.12 / v1.13 追踪）
 
 **bug ①：暂停音乐后开游戏，电视和手机都没声，手动切一次「手机 → 电视」才恢复。**
 
@@ -989,6 +989,28 @@ v1.10 起在 `AudioMixingRule.Builder.addRule/addMixRule` 与
 - v1.12：重挂失败（录制器刚建好时 MiLink 内部集合还没初始化，会抛 NPE）自动隔 900ms 重试一次；
   实测日志 `kick capture done (743 uids, try 1)`。
 - 重挂之后新播放器的音轨会重新挂进 submix，绕开「电视那头播放器还停在暂停状态」这一层。
+
+> **更正（v1.13 反编译 + 实测）**：ROM 框架里的 `miui.media.MiuiAudioPlaybackRecorder`
+> `createRecorder(III[II)` 与 `updateUid(int[], AudioRecord)` **都直接 `throw new UnsupportedOperationException`**，
+> `MicRecorder$1.startCapture([IIII)` 只把参数存进字段（`mUidList/mSampleRate/mChannelConfig/mFormat`），
+> `MicRecorder$1.stopCapture([I)` 是空实现。也就是说 v1.11 / v1.12 里那次「重挂」在真机上
+> **是空操作**，bug ① 当时并没有真被修好；之前看到的「等一会儿/动一下音量就好了」是自愈造成的误判。
+
+**bug ① v1.13 的实测结论（还没修好，证据留档）**
+
+- 复现姿势固定：投屏在线 → 暂停音乐 → `am force-stop com.netease.sky` → 重新启动 → 进遇境。
+- 这时 `dumpsys media.audio_flinger` 里 remote submix 输出线程的电平是 **−44 ~ −50 dB**
+  （music 播同一时刻是 −13.7 dB），**且光遇自己的音轨还在写帧**
+  （`FrmRdy 4104`、`underruns 0`、`L dB 0 / R dB 0`）—— 即游戏在往混音里送**数字静音**。
+- 采样路径本身没有衰减：混音后 gain 0 dB，`volume_music_remote_submix = 149~150/150`，
+  `STREAM_MUSIC Muted: false`，杀掉 MusicFree 释放焦点后仍然是 −45 dB。
+- 已验证**无效**的抢救手段：`AudioRecord.stop()/startRecording()` 重开采集、
+  `input keyevent 164`（静音环）、`AudioSystem.setParameters("audio_game_sound_mode_switch=off")`、
+  音量 ±1 刷新、灭屏亮屏一轮。四种都没让电平回来。
+- 唯一有效的是**真实换一次音频输出设备**（用户手动「手机 → 电视」）。
+  目前的判断：光遇的音频引擎在「投屏已建立」这个设备状态下启动后自己不出声，
+  只有设备变更回调能让它重开。要自动化就得让 submix 设备消失再回来
+  （框架层 unregister / re-register 音频策略），这一步还没做，也没验证过会不会把推流弄断。
 
 **bug ②：游戏声音播十来分钟就断回手机（而且经常两边都没声），必须重新切一次。**
 
@@ -1012,14 +1034,32 @@ v1.11 起 hook `runDownTimer()`，全量音频模式下直接 `param.result = nu
 - 日志：`phone volume 12 -> TV 12 (1 device)`、`TV volume 10% -> phone index 15/150`、
   `TV volume 46% over cap -> forced 40%`。
 
-### 9.5 已知限制
+### 9.5 音量镜像把电视拉到 0 的坑（v1.13 修）
+
+MiLink 每次建立采集都会 `PhoneAudioHelper.setStreamMute(true)` 把手机媒体静音，
+1 秒后再恢复。这个「静音 → 恢复」在 `LocalVolumeChange` 里被当成一次真实的音量变化
+镜像给了电视：日志能抓到 `phone volume 9 -> TV 9`（150 档里 9 ≈ −24 dB），
+紧接着电视又回写 `TV volume 9% -> phone index 13/150`，两边一起往下掉到 6~9%，
+听感就是「电视突然没声、手机也没声，切一次才回来」。v1.13 三道闸：
+
+- **静音守卫**：`MicRecorder.prepare()` / `MiPlayAudioService.startCapture()` 之后
+  3 秒内的音量变化一律不下发（日志 `volume 23 ignored (mute guard)`）。
+- **回声抑制**：`applyPhoneVolumeFromTv()` 里，如果收到的百分比正好是 3 秒内刚下发过的那个值，
+  直接丢弃，避免电视回声把手机音量再拉一遍。
+- **采建立后刷一次音量**：`refreshMediaVolume()` 先 `adjustStreamVolume(±1)` 再写回原值，
+  逼 AudioFlinger/HAL 把新音量推给刚建的 mix（日志 `media volume refreshed at 25/150 (cast start)`）。
+
+实测：建投送后电视稳定在 10%，手机媒体条停在 25/150，中途 `volume 16/23 ignored` 连续命中。
+
+### 9.6 已知限制
 
 - 电视端会比手机晚 100~300ms（采集 → 编码 → 局域网 → 电视解码），这是 MiLink 的链路延迟，
   跟 WiFi 质量无关，APK 层改不了。
 - 电视音量档位和手机不是一一对应（电视按 0~100 收，实际步进看固件），
   偶尔会出现「按一下没变、再按一下跳 2%」。
-- 部分游戏（如光遇）自己会把输出音量压得很低（AFK / 无焦点时尤其明显），
-  实测混音里只有 −45 dB，这不是路由问题；把电视音量调到 30~40% 才听得清。
+- 部分游戏（如光遇）在投屏已建立的状态下冷启动，会自己往混音里送数字静音
+  （实测 −44 ~ −50 dB，详见 9.3 的 bug ① 小节），只有真实切一次输出设备才会恢复。
+  这是当前唯一没修掉的硬骨头，别把它当成「音量小」。
 
 
 ## 十、编译
@@ -1077,7 +1117,23 @@ Gradle 由仓库自带的 Wrapper 8.7 提供，不需要单独安装。
 
 ## 十三、更新日志
 
-### v1.12（当前版本，`versionCode 13`）
+### v1.13（当前版本，`versionCode 14`）
+
+- **修「电视音量被拉到 6~9%、两边一起没声」**：MiLink 每次建采集都会静音再恢复手机媒体，
+  这个抖动被当成真实音量变化镜像给了电视。v1.13 加静音守卫（3 秒内不下发）、
+  电视回声抑制（3 秒内同值丢弃）、采建立后刷新一次媒体音量，
+  日志 `volume 23 ignored (mute guard)` / `media volume refreshed at 25/150 (cast start)`
+- **重开采集不再动编码器**：`repairAudio()` 只对 `mMic`（REMOTE_SUBMIX 的 AudioRecord）
+  做 `stop()` → 220ms → `startRecording()`，并下发 `audio_game_sound_mode_switch=off`；
+  第一版用 `MicRecorder.pause()/resume()` 会把 `com.milink.service:audio` 直接打崩
+  （`MediaCodec` `0xfffffff3`），已弃用
+- **游戏冷启动自动重挂**：看门狗发现新的 `USAGE_GAME` UID 时延迟 3 秒触发一次 `repairAudio`，
+  同一 UID 15 秒内不重复；调试键 `settings put global eps_audio_repair 1`
+- **更正文档里的错误结论**：v1.11/v1.12 的「重挂」在真机上是空操作（框架类直接抛
+  `UnsupportedOperationException`），bug ① 并未修好；v1.13 把实测数据和已排除项写进 9.3
+- 已知未解决：光遇在投屏在线时冷启动会自己送静音，需真实切一次输出设备（见 9.3）
+
+### v1.12（`versionCode 13`）
 
 - **修「电视音量会自己涨到 46%」**：投屏一建立就把电视音量拉到记住的值
   （默认 10%，硬上限 40%），日志 `cast start -> TV volume 10% (1 device)`

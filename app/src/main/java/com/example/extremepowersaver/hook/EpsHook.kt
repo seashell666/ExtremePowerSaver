@@ -239,6 +239,7 @@ class EpsHook : IXposedHookLoadPackage {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         if (!audioCastAllEnabled()) return
                         tvAudioActive = true
+                        muteGuardUntil = SystemClock.uptimeMillis() + 3000L
                         XposedBridge.log("[EPS] TV audio pipeline prepared -> volume keys follow TV")
                         // 投屏刚建好，等 MiLink 把会话连上再把电视音量拉到记住的值（≤40%）
                         Thread {
@@ -246,6 +247,7 @@ class EpsHook : IXposedHookLoadPackage {
                                 Thread.sleep(1500L)
                                 if (audioCastAllEnabled() && tvAudioActive) {
                                     pushStoredTvVolume("cast start")
+                                    refreshMediaVolume("cast start")
                                 }
                             } catch (_: Throwable) {
                             }
@@ -321,11 +323,26 @@ class EpsHook : IXposedHookLoadPackage {
                         continue
                     }
 
+                    // 调试开关：settings put global eps_audio_repair 1 手动触发一次采集重建
+                    val repair = try {
+                        Settings.Global.getInt(cr, GLOBAL_AUDIO_REPAIR, 0) == 1
+                    } catch (t: Throwable) {
+                        false
+                    }
+                    if (repair) {
+                        try {
+                            Settings.Global.putInt(cr, GLOBAL_AUDIO_REPAIR, 0)
+                        } catch (_: Throwable) {
+                        }
+                        repairAudio(classLoader, "manual")
+                    }
+
                     val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: continue
                     // getActivePlaybackConfigurations / isActive / getClientUid 是 @SystemApi，
                     // 编译期 android.jar 里没有，统一走反射。
                     val uids = try {
                         val result = LinkedHashSet<Int>()
+                        val games = LinkedHashSet<Int>()
                         val configs = XposedHelpers.callMethod(am, "getActivePlaybackConfigurations")
                             as? Collection<*> ?: emptyList<Any>()
                         for (cfg in configs) {
@@ -335,8 +352,11 @@ class EpsHook : IXposedHookLoadPackage {
                                 as? AudioAttributes ?: continue
                             if (!WATCH_USAGES.contains(attrs.usage)) continue
                             val uid = XposedHelpers.callMethod(cfg, "getClientUid") as? Int ?: -1
-                            if (uid >= 0) result.add(uid)
+                            if (uid < 0) continue
+                            result.add(uid)
+                            if (attrs.usage == USAGE_GAME) games.add(uid)
                         }
+                        gameUidsNow = games
                         result
                     } catch (t: Throwable) {
                         XposedBridge.log("[EPS] read playback configs failed: ${t.javaClass.simpleName}")
@@ -355,6 +375,29 @@ class EpsHook : IXposedHookLoadPackage {
                                 "playing=${uids.joinToString(",")}"
                         )
                         kickCapture(classLoader)
+                    }
+
+                    // 游戏（USAGE_GAME）新起来时，MiLink 的采集通道经常停在「能挂上但没声」
+                    // 的状态，用户手动切一次手机→电视才恢复。这里自动做一次等效的
+                    // 「停一下采集再开」：AudioRecord.stop()/start() 会让 submix 输出重建，
+                    // 游戏那条音轨连同它的音量效果器一起被重新挂载。
+                    val gameNewcomers = gameUidsNow.filter { !seenGameUids.contains(it) }
+                    seenGameUids.retainAll(gameUidsNow)
+                    seenGameUids.addAll(gameUidsNow)
+                    if (gameNewcomers.isNotEmpty() && now - lastGameRepairAt > 15000L) {
+                        lastGameRepairAt = now
+                        XposedBridge.log(
+                            "[EPS] game audio appeared (${gameNewcomers.joinToString(",")}) -> schedule repair"
+                        )
+                        Thread {
+                            try {
+                                Thread.sleep(3000L)
+                                if (audioCastAllEnabled() && tvAudioActive) {
+                                    repairAudio(classLoader, "game start")
+                                }
+                            } catch (_: Throwable) {
+                            }
+                        }.apply { isDaemon = true }.start()
                     }
                 } catch (t: Throwable) {
                     XposedBridge.log("[EPS] audio watchdog: ${t.javaClass.simpleName} ${t.message}")
@@ -404,6 +447,105 @@ class EpsHook : IXposedHookLoadPackage {
     }
 
     /**
+     * v1.13：把 MiLink 的采集通道「停一下再开」。
+     *
+     * 现场（暂停音乐 → 开光遇）：光遇的 GAME 音轨确实在 remote submix 里、G db 0，
+     * 但整条混音输出只有 -48 dB；同一条音轨上挂着一个 audioserver 的
+     * 「Volume listener for Music」效果器，而能正常出声的 MusicFree 那条挂的是
+     * Equalizer、且没启用。用户手动切成手机会把整个采集拆掉重建，重建后游戏声就正常。
+     *
+     * 这里用 MiLink 自己的 MicRecorder.pause()/resume() 做一次等效重建：
+     * mMic.stop() → 混音输出失去消费者并重建 → mMic.startRecording()。
+     */
+    private fun repairAudio(classLoader: ClassLoader, reason: String) {
+        val mic = micRecorder(classLoader) ?: return
+        XposedBridge.log("[EPS] audio repair start ($reason)")
+        // 只对采集用的 AudioRecord 做 stop/start，绕开 MicRecorder.pause()/resume()：
+        // 后者会顺带 flush 编码器，导致 MediaCodec.queueInputBuffer 抛
+        // CodecException(DEAD_OBJECT) 把 :audio 进程打死（v1.13 第一版踩过）。
+        val rec = try {
+            XposedHelpers.getObjectField(mic, "mMic") as? AudioRecord
+        } catch (t: Throwable) {
+            null
+        }
+        if (rec == null) {
+            XposedBridge.log("[EPS] repair skipped: AudioRecord is null")
+            return
+        }
+        try {
+            rec.stop()
+        } catch (t: Throwable) {
+            XposedBridge.log("[EPS] repair stop failed: ${t.javaClass.simpleName} ${t.message}")
+            return
+        }
+        try {
+            Thread.sleep(220L)
+        } catch (_: Throwable) {
+        }
+        try {
+            rec.startRecording()
+            XposedBridge.log("[EPS] audio repair done ($reason, 220ms gap)")
+        } catch (t: Throwable) {
+            XposedBridge.log("[EPS] repair restart failed: ${t.javaClass.simpleName} ${t.message}")
+            return
+        }
+        // MIUI 会给游戏音轨下 audio_game_sound_mode_switch=on，游戏音效会被送到
+        // 游戏音效通道处理；这里把它关掉，避免和采集重建互相打架。
+        try {
+            val asCls = Class.forName("android.media.AudioSystem")
+            XposedHelpers.callStaticMethod(
+                asCls,
+                "setParameters",
+                "audio_game_sound_mode_switch=off"
+            )
+            XposedBridge.log("[EPS] game sound mode -> off")
+        } catch (t: Throwable) {
+            XposedBridge.log("[EPS] setParameters failed: ${t.javaClass.simpleName} ${t.message}")
+        }
+        refreshMediaVolume("repair")
+    }
+
+    /** 把媒体音量的值原样再写一遍，逼音量效果器重新读一次（不动电视）。 */
+    private fun refreshMediaVolume(reason: String) {
+        try {
+            val ctx = appContext() ?: return
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val idx = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            if (max <= 0) return
+            // ±1 再回原位：值不变，但会产生真正的事件，让效果器重新对齐。
+            val guard = muteGuardUntil
+            muteGuardUntil = SystemClock.uptimeMillis() + 2000L
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (idx < max) 1 else -1, 0)
+            Thread.sleep(120L)
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, idx, 0)
+            muteGuardUntil = guard
+            XposedBridge.log("[EPS] media volume refreshed at $idx/$max ($reason)")
+        } catch (t: Throwable) {
+            XposedBridge.log("[EPS] refresh volume failed: ${t.javaClass.simpleName} ${t.message}")
+        }
+    }
+
+    /** 通过 MiPlayAudioService.ICaptureCallBack 的 this$0 反查 MiLink 的 MicRecorder 实例。 */
+    private fun micRecorder(classLoader: ClassLoader): Any? {
+        return try {
+            val svcClass = XposedHelpers.findClass(
+                "com.xiaomi.miplay.mylibrary.MiPlayAudioService",
+                classLoader
+            )
+            val callback = XposedHelpers.getStaticObjectField(svcClass, "ICaptureCallBack")
+            if (callback == null) {
+                XposedBridge.log("[EPS] repair skipped: capture callback is null")
+                return null
+            }
+            XposedHelpers.getObjectField(callback, "this\$0")
+        } catch (t: Throwable) {
+            XposedBridge.log("[EPS] mic recorder lookup failed: ${t.javaClass.simpleName} ${t.message}")
+            null
+        }
+    }
+
+    /**
      * 统一音量：音量键改的是手机媒体音量（native 音量条也会动）。
      * MiLink 的 AudioManagerHelper 已经监听 VOLUME_CHANGED_ACTION，并回调
      * MiPlayAudioService.LocalVolumeChange(volume)。这里在这个回调里把同一个
@@ -426,6 +568,8 @@ class EpsHook : IXposedHookLoadPackage {
                         if (!audioCastAllEnabled()) return
                         tvAudioActive = true
                         serviceRef = param.thisObject
+                        // 这次调用内部会 ADJUST_MUTE 一秒再恢复，期间的 0 音量不能镜像到电视
+                        muteGuardUntil = SystemClock.uptimeMillis() + 3000L
                         XposedBridge.log("[EPS] TV audio capture active (service)")
                     }
                 }
@@ -484,6 +628,13 @@ class EpsHook : IXposedHookLoadPackage {
                         // 电视 → 手机的回写还没走完，别把它当成一次按键又发回电视
                         if (now - lastTvToPhoneAt < 1500L) return
                         val volume = param.args.getOrNull(0) as? Int ?: return
+                        // MiLink 每次 startCapture 都会把媒体流 ADJUST_MUTE 一秒再恢复，
+                        // 那一秒里的 0 / 极低音量不是用户按的，绝不能下发到电视，
+                        // 否则电视会被调到 0，松开后又被防回环挡住，就再也回不来了。
+                        if (now < muteGuardUntil) {
+                            XposedBridge.log("[EPS] volume $volume ignored (mute guard)")
+                            return
+                        }
                         // MiLink 的百分比是截断的（150 档里按 1 格按会一直停在同一个整数），
                         // 这里按手机当前音量档位重新四舍五入，保证每按一下都能动 1%。
                         val precise = try {
@@ -580,6 +731,9 @@ class EpsHook : IXposedHookLoadPackage {
         try {
             val now = SystemClock.uptimeMillis()
             if (now - lastTvToPhoneAt < 1500L) return
+            // 电视把我们刚下发的值原样回传（16ms 内），这是回声不是用户在按遥控器，
+            // 不能再拿它去改手机音量条，否则两边会互相拉扯、越拉越低。
+            if (percent == lastSentTvPercent && now - lastPhoneToTvAt < 3000L) return
             val ctx = appContext() ?: return
             val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
             val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -1023,6 +1177,7 @@ class EpsHook : IXposedHookLoadPackage {
         private const val GLOBAL_AUDIO_EXTRA_USAGE = "eps_audio_extra_usage"
         private const val GLOBAL_TV_VOLUME = "eps_tv_volume"
         private const val GLOBAL_AUDIO_KICK = "eps_audio_kick"
+        private const val GLOBAL_AUDIO_REPAIR = "eps_audio_repair"
 
         /** 电视音量硬上限：用户要求任何情况下都不能超过 40%。 */
         private const val TV_VOLUME_MAX = 40
@@ -1065,6 +1220,24 @@ class EpsHook : IXposedHookLoadPackage {
         /** MiLink 当前是否正在向电视送音频；只有 true 时音量键才同步电视音量。 */
         @Volatile
         private var tvAudioActive = false
+
+        /** MiLink 静音窗口结束时刻：窗口内的音量事件不是用户按的，不镜像到电视。 */
+        @Volatile
+        private var muteGuardUntil = 0L
+
+        /** 当前正在出声的游戏 UID 集合（看门狗每轮刷新）。 */
+        @Volatile
+        private var gameUidsNow: Set<Int> = emptySet()
+
+        /** 已经处理过的游戏 UID，避免同一局游戏反复重挂。 */
+        private val seenGameUids = LinkedHashSet<Int>()
+
+        /** 上一次因为游戏起来而重挂采集的时刻。 */
+        @Volatile
+        private var lastGameRepairAt = 0L
+
+        /** AudioAttributes.USAGE_GAME */
+        private const val USAGE_GAME = 14
 
         private val audioRuleFlag = ThreadLocal<Boolean>()
         private val addingExtraUsage = ThreadLocal<Boolean>()
