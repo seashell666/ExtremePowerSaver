@@ -14,6 +14,8 @@ object Prefs {
     private const val KEY_RESET_HOME = "reset_home_on_screen_off"
     private const val KEY_RESET_SILENT = "reset_home_silent"
     private const val KEY_NFC_BLOCK = "nfc_block_swipe_page"
+    private const val KEY_FLIGHT_KEEP_RADIOS = "flight_keep_radios"
+    private const val KEY_AUDIO_CAST_ALL = "audio_cast_all_apps"
 
     /** 闲置多久判定为「没人在用」，单位秒。447 = 7 分 27 秒。改这里就能调整时长。 */
     const val IDLE_TIMEOUT_SEC = 447
@@ -158,8 +160,39 @@ object Prefs {
             .edit().putBoolean(KEY_NFC_BLOCK, v).apply()
     }
 
+    /**
+     * 飞行模式只断 SIM：开启飞行模式时不关闭 WiFi / 蓝牙。
+     *
+     * true（默认）——由 Vector 在 system_server 里拦截 WiFi/蓝牙的飞行模式处理；
+     * 守护脚本同时做兜底恢复。蓝牙仍可自己开关，飞行模式不再替用户决定。
+     */
+    fun flightKeepRadios(ctx: Context): Boolean =
+        ctx.getSharedPreferences(SP, Context.MODE_PRIVATE)
+            .getBoolean(KEY_FLIGHT_KEEP_RADIOS, true)
+
+    fun setFlightKeepRadios(ctx: Context, v: Boolean) {
+        ctx.getSharedPreferences(SP, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_FLIGHT_KEEP_RADIOS, v).apply()
+    }
+
+    /**
+     * 把手机「全部音频」接到小米电视，而不是只捕获媒体音乐。
+     *
+     * true（默认）——Vector 在 com.milink.service 的音频捕获层取消
+     * 「USAGE_MEDIA + 指定 UID」过滤，游戏、抖音、提示音等也走电视通道。
+     */
+    fun audioCastAllApps(ctx: Context): Boolean =
+        ctx.getSharedPreferences(SP, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUDIO_CAST_ALL, true)
+
+    fun setAudioCastAllApps(ctx: Context, v: Boolean) {
+        ctx.getSharedPreferences(SP, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_AUDIO_CAST_ALL, v).apply()
+    }
+
     /** 是否有任意一个守护功能处于开启状态（决定脚本要不要装）。 */
     fun anyWatchEnabled(ctx: Context): Boolean =
         autoExitOnCharge(ctx) || idleScreenOff(ctx) ||
-            resetHomeOnScreenOff(ctx) || nfcBlockPopup(ctx)
+            resetHomeOnScreenOff(ctx) || nfcBlockPopup(ctx) ||
+            flightKeepRadios(ctx)
 }

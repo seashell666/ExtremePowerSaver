@@ -10,6 +10,8 @@
 #           全程屏幕保持黑屏；N 秒内重新亮屏则保持原样
 #  功能四 · 屏蔽 NFC 刷卡页（彩蛋）：刷门禁时不再弹出「请靠近读卡器」整页 UI，
 #           卡模拟本身不受影响
+#  功能五 · 飞行模式只断 SIM（兜底）：开飞行模式时把被系统关掉的 WiFi/蓝牙
+#           按开之前的原状态恢复；与 Vector 的 system_server hook 互补
 #
 #  由 App 安装到 /data/adb/service.d/ ，开机由 Magisk 以 root 启动
 #  也可被 App 立即手动拉起
@@ -38,11 +40,12 @@
 export PATH=/system/bin:/system/xbin:/sbin:/data/adb/magisk:$PATH
 
 # 脚本版本：App 侧会比对，不一致就自动重装覆盖（否则老脚本永远不升级）
-EPS_SCRIPT_VERSION=20
+EPS_SCRIPT_VERSION=22
 
 PIDFILE=/data/local/tmp/eps_charge_watch.pid
 IDLEPIDFILE=/data/local/tmp/eps_charge_watch.idle.pid
 RESETPIDFILE=/data/local/tmp/eps_charge_watch.reset.pid
+FLIGHTPIDFILE=/data/local/tmp/eps_charge_watch.flight.pid
 SKIPFILE=/data/local/tmp/eps_charge_watch.reset.skip
 LOG=/data/local/tmp/eps_charge_watch.log
 CFG=/data/local/tmp/eps_charge_watch.cfg
@@ -71,6 +74,7 @@ ENABLE_CHARGE=1
 ENABLE_IDLE=1
 ENABLE_RESET=1
 ENABLE_NFC=1
+ENABLE_FLIGHT=1
 IDLE_TIMEOUT=447
 
 # 息屏后多少秒把桌面翻回主页面。7 秒是用户定的：
@@ -113,6 +117,8 @@ if [ -r "$CFG" ]; then
     case "$v" in 0|1) RESET_SILENT=$v ;; esac
     v=$(sed -n 's/^nfc_block=//p' "$CFG" 2>/dev/null | head -n1)
     case "$v" in 0|1) ENABLE_NFC=$v ;; esac
+    v=$(sed -n 's/^flight_keep=//p' "$CFG" 2>/dev/null | head -n1)
+    case "$v" in 0|1) ENABLE_FLIGHT=$v ;; esac
 fi
 
 log() {
@@ -141,6 +147,7 @@ echo $$ > "$PIDFILE"
 
 IDLE_PID=""
 RESET_PID=""
+FLIGHT_PID=""
 
 # 清掉上一条命留下的子进程（idle / reset 共用）。
 #
@@ -191,7 +198,8 @@ cleanup() {
     rm -f "$HOLDFILE"
     kill_pid_tree "$IDLE_PID"
     kill_pid_tree "$RESET_PID"
-    rm -f "$IDLEPIDFILE" "$RESETPIDFILE"
+    kill_pid_tree "$FLIGHT_PID"
+    rm -f "$IDLEPIDFILE" "$RESETPIDFILE" "$FLIGHTPIDFILE"
     exit 0
 }
 trap cleanup TERM INT HUP
@@ -907,6 +915,77 @@ screen_watch() {
     done
 }
 
+# ---- 功能五：飞行模式只断 SIM（兜底） ----
+#
+# Vector 的 system_server hook 会在飞行模式消息到达时直接拦掉 WiFi/蓝牙关闭；
+# 这个 watcher 是它没生效时的保险：
+#   - 只在「飞行模式 0→1」的那一次，按飞行模式之前的 WiFi/蓝牙状态恢复；
+#   - 如果开飞行模式前 WiFi/蓝牙本来是关的，就保持关，不会强行打开；
+#   - 恢复窗口约 6 秒，之后用户自己关 WiFi/蓝牙不再被管。
+#
+# 用一次 settings list global 同时拿三个值，避免每轮 fork 三次。
+flight_watch() {
+    prev_air=""
+    prev_wifi=""
+    prev_bt=""
+    edge_ticks=0
+
+    while true; do
+        air=""
+        bt=""
+        vals=$(/system/bin/settings list global 2>/dev/null)
+        while IFS='=' read -r k v; do
+            case "$k" in
+                airplane_mode_on) air=$v ;;
+                bluetooth_on) bt=$v ;;
+            esac
+        done <<EOF
+$vals
+EOF
+        [ -z "$air" ] && air=0
+        [ -z "$bt" ] && bt=0
+        # MIUI 的 bluetooth_on 不是标准 0/1：实测蓝牙已开启时可能是 1 或 2，关闭时为 0。
+        # 这里统一成 2=开、1=关，避免把“开”误判成“关”而漏掉恢复。
+        case "$bt" in
+            0|"") bt=1 ;;
+            *) bt=2 ;;
+        esac
+
+        # 不能用 settings 的 wifi_on 判断真实状态：实测 WiFi 已连上时它仍可能是 1。
+        # cmd wifi status 第一行 "Wifi is enabled/disabled" 才是当前真实开关。
+        wifi_status=$(/system/bin/cmd wifi status 2>/dev/null)
+        case "$wifi_status" in
+            "Wifi is enabled"*) wifi=2 ;;
+            *) wifi=1 ;;
+        esac
+
+        if [ "$air" = "1" ] && [ "$prev_air" != "1" ]; then
+            edge_ticks=4
+            log "airplane ON: wifi_before=$prev_wifi bt_before=$prev_bt -> keep radios"
+        fi
+        if [ "$air" != "1" ]; then
+            edge_ticks=0
+        fi
+
+        if [ "$air" = "1" ] && [ "$edge_ticks" -gt 0 ]; then
+            edge_ticks=$((edge_ticks - 1))
+            if [ "$prev_wifi" = "2" ] && [ "$wifi" != "2" ]; then
+                /system/bin/cmd wifi set-wifi-enabled enabled >/dev/null 2>&1
+                log "airplane ON: restore WiFi (was on)"
+            fi
+            if [ "$prev_bt" = "2" ] && [ "$bt" != "2" ]; then
+                /system/bin/cmd bluetooth_manager enable >/dev/null 2>&1
+                log "airplane ON: restore Bluetooth (was on)"
+            fi
+        fi
+
+        prev_air=$air
+        prev_wifi=$wifi
+        prev_bt=$bt
+        sleep 2
+    done
+}
+
 # ---- 功能一：充电自动退出 ----
 charge_loop() {
     prev=""
@@ -989,7 +1068,8 @@ charge_loop() {
 app_installed || self_destruct
 
 if [ "$ENABLE_CHARGE" != "1" ] && [ "$ENABLE_IDLE" != "1" ] && \
-   [ "$ENABLE_RESET" != "1" ] && [ "$ENABLE_NFC" != "1" ]; then
+   [ "$ENABLE_RESET" != "1" ] && [ "$ENABLE_NFC" != "1" ] && \
+   [ "$ENABLE_FLIGHT" != "1" ]; then
     log "all features disabled, exiting"
     rm -f "$PIDFILE"
     exit 0
@@ -999,7 +1079,13 @@ fi
 # 主循环每 60 秒会重试，直到标记落上为止。
 apply_nfc_block
 
-log "features: charge=$ENABLE_CHARGE idle=$ENABLE_IDLE timeout=${IDLE_TIMEOUT}s exit_pct=${EXIT_BATTERY_PCT}% reset=$ENABLE_RESET/${RESET_DELAY}s silent=$RESET_SILENT nfc_block=$ENABLE_NFC"
+log "features: charge=$ENABLE_CHARGE idle=$ENABLE_IDLE timeout=${IDLE_TIMEOUT}s exit_pct=${EXIT_BATTERY_PCT}% reset=$ENABLE_RESET/${RESET_DELAY}s silent=$RESET_SILENT nfc_block=$ENABLE_NFC flight_keep=$ENABLE_FLIGHT"
+
+if [ "$ENABLE_FLIGHT" = "1" ]; then
+    flight_watch &
+    FLIGHT_PID=$!
+    echo $FLIGHT_PID > "$FLIGHTPIDFILE"
+fi
 
 if [ "$ENABLE_IDLE" = "1" ]; then
     idle_watch &

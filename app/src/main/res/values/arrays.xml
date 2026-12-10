@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Vector 2.2 推荐作用域：system = System Framework（system_server）；com.milink.service = 小米妙享音频进程 -->
+    <string-array name="xposed_scope">
+        <item>system</item>
+        <item>com.milink.service</item>
+    </string-array>
+</resources>

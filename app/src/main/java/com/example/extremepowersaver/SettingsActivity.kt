@@ -28,7 +28,11 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var cbReset: CheckBox
     private lateinit var cbResetSilent: CheckBox
     private lateinit var cbNfcBlock: CheckBox
+    private lateinit var cbFlightKeep: CheckBox
+    private lateinit var cbAudioAll: CheckBox
     private lateinit var tvWatchStatus: TextView
+    private lateinit var tvFlightStatus: TextView
+    private lateinit var tvAudioStatus: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,7 +46,11 @@ class SettingsActivity : AppCompatActivity() {
         cbReset = findViewById(R.id.cbReset)
         cbResetSilent = findViewById(R.id.cbResetSilent)
         cbNfcBlock = findViewById(R.id.cbNfcBlock)
+        cbFlightKeep = findViewById(R.id.cbFlightKeep)
+        cbAudioAll = findViewById(R.id.cbAudioAll)
         tvWatchStatus = findViewById(R.id.tvWatchStatus)
+        tvFlightStatus = findViewById(R.id.tvFlightStatus)
+        tvAudioStatus = findViewById(R.id.tvAudioStatus)
 
         editCommand.setText(Prefs.command(this))
         cbToast.isChecked = Prefs.showToast(this)
@@ -53,6 +61,8 @@ class SettingsActivity : AppCompatActivity() {
         cbReset.isChecked = Prefs.resetHomeOnScreenOff(this)
         cbResetSilent.isChecked = Prefs.resetSilent(this)
         cbNfcBlock.isChecked = Prefs.nfcBlockPopup(this)
+        cbFlightKeep.isChecked = Prefs.flightKeepRadios(this)
+        cbAudioAll.isChecked = Prefs.audioCastAllApps(this)
         cbResetSilent.isEnabled = cbReset.isChecked
         cbAutoExit.setOnCheckedChangeListener { _, checked ->
             Prefs.setAutoExitOnCharge(this, checked)
@@ -76,14 +86,31 @@ class SettingsActivity : AppCompatActivity() {
             Prefs.setNfcBlockPopup(this, checked)
             applyWatch()
         }
+        cbFlightKeep.setOnCheckedChangeListener { _, checked ->
+            Prefs.setFlightKeepRadios(this, checked)
+            // 脚本兜底和 Vector 全局开关都要同步
+            applyWatch()
+            applyFeatureSettings()
+        }
+        cbAudioAll.setOnCheckedChangeListener { _, checked ->
+            Prefs.setAudioCastAllApps(this, checked)
+            // 音频功能不依赖守护脚本；切换后重启 MiLink 让捕获规则立即重建
+            applyFeatureSettings(restartAudio = true)
+        }
         refreshWatchStatus()
+        refreshFeatureStatus()
 
         // 打开设置页也做一次自愈。
         // 主界面打开就切超级省电，很多人根本不会进去；如果只在主界面升级脚本，
         // 「APK 更新了但行为还是老样子」就会一直挂着。这里顺手把版本补齐。
         executor.execute {
             ChargeWatch.ensureInstalled(this)
-            main.post { refreshWatchStatus() }
+            EpsFeatures.syncGlobals(this)
+            EpsFeatures.ensureModule()
+            main.post {
+                refreshWatchStatus()
+                refreshFeatureStatus()
+            }
         }
 
         findViewById<Button>(R.id.btnPresetEnter).setOnClickListener {
@@ -114,6 +141,7 @@ class SettingsActivity : AppCompatActivity() {
         cbReset.isEnabled = false
         cbResetSilent.isEnabled = false
         cbNfcBlock.isEnabled = false
+        cbFlightKeep.isEnabled = false
         tvWatchStatus.text = "正在应用设置…"
 
         executor.execute {
@@ -124,6 +152,7 @@ class SettingsActivity : AppCompatActivity() {
                 cbReset.isEnabled = true
                 cbResetSilent.isEnabled = cbReset.isChecked
                 cbNfcBlock.isEnabled = true
+                cbFlightKeep.isEnabled = true
                 if (!ok) Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 refreshWatchStatus()
             }
@@ -151,6 +180,82 @@ class SettingsActivity : AppCompatActivity() {
                         }
                     )
                     if (tail != null) append("\n最近日志：\n").append(tail)
+                }
+            }
+        }
+    }
+
+    /**
+     * 应用两个系统级功能：写 Settings.Global、确保 Vector 模块和作用域。
+     * restartAudio=true 时额外重启小米妙享，让新的音频捕获规则立即重建。
+     */
+    private fun applyFeatureSettings(restartAudio: Boolean = false) {
+        tvFlightStatus.text = "状态：正在应用…"
+        tvAudioStatus.text = "状态：正在应用…"
+        executor.execute {
+            val globalsOk = EpsFeatures.syncGlobals(this)
+            val (moduleOk, moduleMsg) = EpsFeatures.ensureModule()
+            val restarted = if (restartAudio) EpsFeatures.restartMiLink() else false
+            main.post {
+                if (!globalsOk) {
+                    Toast.makeText(this, "全局开关写入失败，请确认 Magisk 已授权 root", Toast.LENGTH_LONG).show()
+                } else if (!moduleOk) {
+                    Toast.makeText(this, moduleMsg, Toast.LENGTH_LONG).show()
+                } else if (moduleMsg.contains("重启")) {
+                    Toast.makeText(this, moduleMsg, Toast.LENGTH_LONG).show()
+                }
+                if (restartAudio) {
+                    Toast.makeText(
+                        this,
+                        if (restarted) "已重启小米妙享；请在状态栏媒体卡重新选择电视" else "小米妙享重启失败，请稍后重试",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                refreshFeatureStatus()
+            }
+        }
+    }
+
+    private fun refreshFeatureStatus() {
+        tvFlightStatus.text = "状态：查询中…"
+        tvAudioStatus.text = "状态：查询中…"
+        executor.execute {
+            val flight = EpsFeatures.readFlightState(this)
+            val module = EpsFeatures.moduleState()
+            val audioOn = Prefs.audioCastAllApps(this)
+            main.post {
+                tvFlightStatus.text = buildString {
+                    append("状态：飞行模式")
+                    append(if (flight.airplane) "开" else "关")
+                    append(" / WiFi ")
+                    append(if (flight.wifi) "开" else "关")
+                    append(" / 蓝牙 ")
+                    append(if (flight.bluetooth) "开" else "关")
+                    append("\nVector：")
+                    append(
+                        when {
+                            module.ready -> "已启用，system + MiLink 作用域完整"
+                            module.recognized && module.enabled -> "已启用，作用域待补全"
+                            module.recognized -> "已识别但未启用"
+                            else -> "未识别（新装后需在 Vector 中启用，或重启一次）"
+                        }
+                    )
+                }
+                tvAudioStatus.text = buildString {
+                    append("状态：")
+                    append(if (audioOn) "全量音频" else "仅媒体音乐（系统默认）")
+                    append("\nVector：")
+                    append(
+                        when {
+                            module.ready -> "已启用"
+                            module.recognized && module.enabled -> "已启用，MiLink 作用域待补全"
+                            else -> "未就绪"
+                        }
+                    )
+                    if (audioOn) {
+                        append("\n音量键：手机音量条 = 电视音量")
+                    }
+                    append("\n在状态栏媒体卡选择「电视」后生效")
                 }
             }
         }

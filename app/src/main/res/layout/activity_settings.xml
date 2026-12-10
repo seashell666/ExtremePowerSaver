@@ -449,6 +449,148 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
+        <!-- 卡片六：飞行模式只断 SIM -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_card"
+            android:elevation="6dp"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="飞行模式只断 SIM"
+                    android:textColor="@color/text_dark"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_chip"
+                    android:paddingStart="7dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="7dp"
+                    android:paddingBottom="2dp"
+                    android:text="接管"
+                    android:textColor="@color/festive_red"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:lineSpacingExtra="3dp"
+                android:text="开启飞行模式时只关闭 SIM 卡信号和移动数据，不再顺手关掉 WiFi 和蓝牙。蓝牙保持你开飞行模式之前的状态，之后仍可自己开关。由 Vector 在系统层拦截，守护脚本负责兜底恢复。"
+                android:textColor="@color/text_body"
+                android:textSize="12sp" />
+
+            <CheckBox
+                android:id="@+id/cbFlightKeep"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:buttonTint="@color/festive_red"
+                android:checked="true"
+                android:text="飞行模式不关 WiFi / 蓝牙"
+                android:textColor="@color/text_dark"
+                android:textSize="13sp"
+                app:buttonTint="@color/festive_red" />
+
+            <TextView
+                android:id="@+id/tvFlightStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="monospace"
+                android:lineSpacingExtra="2dp"
+                android:text="状态：查询中…"
+                android:textColor="@color/text_body"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- 卡片七：电视接管全部音频 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_card"
+            android:elevation="6dp"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="电视接管全部音频"
+                    android:textColor="@color/text_dark"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_chip"
+                    android:paddingStart="7dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="7dp"
+                    android:paddingBottom="2dp"
+                    android:text="小米妙享"
+                    android:textColor="@color/festive_red"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:lineSpacingExtra="3dp"
+                android:text="状态栏媒体卡选择「电视」后，不只是音乐，抖音、游戏、提示音等所有音频都从电视出来。Vector 在 MiLink 的音频捕获层取消「只抓媒体音乐 + 只抓当前 App」的限制；启用后手机音量键直接同步电视音量，手机音量条和电视音量是同一条。切换后会自动重启小米妙享，电视会短暂断开，重新选一次电视即可。"
+                android:textColor="@color/text_body"
+                android:textSize="12sp" />
+
+            <CheckBox
+                android:id="@+id/cbAudioAll"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:buttonTint="@color/festive_red"
+                android:checked="true"
+                android:text="所有音频都走电视通道"
+                android:textColor="@color/text_dark"
+                android:textSize="13sp"
+                app:buttonTint="@color/festive_red" />
+
+            <TextView
+                android:id="@+id/tvAudioStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="monospace"
+                android:lineSpacingExtra="2dp"
+                android:text="状态：查询中…"
+                android:textColor="@color/text_body"
+                android:textSize="11sp" />
+        </LinearLayout>
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

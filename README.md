@@ -7,9 +7,9 @@
 > 本方案已在真机（M2011K2C / Android 13 / MIUI V140 / V14.0.10.0.TKBCNXM / Magisk）上
 > 反复实测通过。
 
-> **下载**：最新版 **v1.9** ——
-> [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.9) ·
-> [ExtremePowerSaver-v1.9.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.9/ExtremePowerSaver-v1.9.apk)
+> **下载**：最新版 **v1.12** ——
+> [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.12) ·
+> [ExtremePowerSaver-v1.12.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.12/ExtremePowerSaver-v1.12.apk)
 > （debug 签名，覆盖安装可直接升级）
 
 <p>
@@ -119,8 +119,8 @@ W SuperPowerSaveManager: switchSuperPower enter super power :
 
 ```bash
 # MIUI 默认拦截 adb install，用 root 装（或手动传手机点安装）
-# 文件名以 Release 里的为准：ExtremePowerSaver-v1.9.apk
-adb push ExtremePowerSaver-v1.9.apk /data/local/tmp/eps.apk
+# 文件名以 Release 里的为准：ExtremePowerSaver-v1.12.apk
+adb push ExtremePowerSaver-v1.12.apk /data/local/tmp/eps.apk
 adb shell su -c "pm install -r -t /data/local/tmp/eps.apk"
 ```
 
@@ -954,7 +954,75 @@ nfc swipe page blocked (com.miui.tsmclient/com.miui.tsmclient.ui.quick.DoubleCli
 nfc swipe page restored
 ```
 
-## 九、编译
+## 九、投屏音频：全量音频跟电视走 + 音量键接管 + 40% 硬上限（v1.10 ~ v1.12）
+
+### 9.1 需求
+
+- 投屏到小米电视（小米妙享 / MiLink）后，手机上的**所有**声音都要从电视出：
+  音乐（MusicFree）、抖音、游戏（光遇）里的音乐和音效、系统提示音，
+  而不是只有带 MediaSession 的播放器。
+- 音量键直接控制**电视音量**，手机上那条音量条和电视是同一个值 ——
+  不再「两个通道各调各的」。
+- 电视音量**任何情况下不超过 40%**，常态 10% 左右（不吵邻居）。
+
+### 9.2 为什么默认只有「媒体」会过去
+
+MiLink 的 `MiuiAudioPlaybackRecorder.createRecorder()` 只给 `USAGE_MEDIA` 加了一条
+`AudioMixingRule`，再加当时那一个播放器 UID 的 `addMixRule`。所以换一个 App
+（尤其游戏，`USAGE_GAME`）就不在规则里；暂停再播、切歌，UID 集合也可能对不上。
+
+v1.10 起在 `AudioMixingRule.Builder.addRule/addMixRule` 与
+`MiuiRecorder.createAudioRecord/updateUid` 两处入口把 UID 数组换成「全部已安装 + 系统 UID」，
+并把 usage 规则补到 MEDIA / GAME / UNKNOWN，这就是设置页里的「全量音频」。
+
+### 9.3 两个致命 bug（v1.11 / v1.12 修）
+
+**bug ①：暂停音乐后开游戏，电视和手机都没声，手动切一次「手机 → 电视」才恢复。**
+
+现场证据：游戏的 AAudio 音轨确实被路由进了 remote submix（`deviceId` 是混音设备），
+但整条混音输出只有 −45 ~ −50 dB；手动切换一次输出后立刻恢复。
+
+- v1.11：加 `EPS-AudioWatchdog` 守护线程，每 1.5 秒轮询
+  `AudioManager.getActivePlaybackConfigurations()`，一出现新的 MEDIA / GAME / UNKNOWN
+  播放器就调 `ICaptureCallBack.startCapture(uids, 48000, CHANNEL_IN_STEREO, PCM_16BIT)`，
+  等价于手动切换时那次 `detachMixes + attachMixes` 的「重挂」。
+- v1.12：重挂失败（录制器刚建好时 MiLink 内部集合还没初始化，会抛 NPE）自动隔 900ms 重试一次；
+  实测日志 `kick capture done (743 uids, try 1)`。
+- 重挂之后新播放器的音轨会重新挂进 submix，绕开「电视那头播放器还停在暂停状态」这一层。
+
+**bug ②：游戏声音播十来分钟就断回手机（而且经常两边都没声），必须重新切一次。**
+
+根因在反编译里很明确：`MiPlayAudioService.runDownTimer()` 是一个
+`CountDownTimer(600000ms, 10000ms)`，由 `onTopActiveSessionChange(null)` 触发 ——
+也就是「顶部媒体会话消失（暂停 / 退出）」后开始 10 分钟倒计时，到点
+`MiPlayAudioService$13.onFinish()` → `releasePowerWaste()` → `mClient.unInit(true)`，
+整条投屏被释放。游戏没有 MediaSession，MiLink 一直认为「没在播放」，10 分钟必断。
+
+v1.11 起 hook `runDownTimer()`，全量音频模式下直接 `param.result = null` 跳过；
+日志 `[EPS] down timer suppressed (all-audio mode)`（实测 MiLink 每 5 秒调一次，全部被拦下）。
+
+### 9.4 音量统一与 40% 硬上限（v1.12）
+
+- 手机音量键 → 先按手机当前档位四舍五入成百分比（150 档 → 每按一下正好动 1%），
+  再 `CmdSessionControl.setVolume()` 下发给所有已连接电视；超过 40% 截断。
+- 电视遥控器改音量 → `volumeChange()` 里把百分比写回手机媒体音量条，两条永远同一个数。
+- **投屏一建立就把电视音量拉到记住的值（默认 10%，上限 40%）**，
+  防止电视自己恢复上次的 46%（现场真出现过）。
+- 双向同步都带 1.5 秒防回环 + 2.5 秒去重，避免「手机改电视、电视又改手机」来回抖。
+- 日志：`phone volume 12 -> TV 12 (1 device)`、`TV volume 10% -> phone index 15/150`、
+  `TV volume 46% over cap -> forced 40%`。
+
+### 9.5 已知限制
+
+- 电视端会比手机晚 100~300ms（采集 → 编码 → 局域网 → 电视解码），这是 MiLink 的链路延迟，
+  跟 WiFi 质量无关，APK 层改不了。
+- 电视音量档位和手机不是一一对应（电视按 0~100 收，实际步进看固件），
+  偶尔会出现「按一下没变、再按一下跳 2%」。
+- 部分游戏（如光遇）自己会把输出音量压得很低（AFK / 无焦点时尤其明显），
+  实测混音里只有 −45 dB，这不是路由问题；把电视音量调到 30~40% 才听得清。
+
+
+## 十、编译
 
 需要 JDK 17 + Android SDK（platform 34）。仓库自带 Gradle Wrapper（8.7）。
 
@@ -973,7 +1041,7 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 本机实测可用环境：JDK 17 + Android SDK platform-34（build-tools 34.0.0），
 Gradle 由仓库自带的 Wrapper 8.7 提供，不需要单独安装。
 
-## 十、代码结构
+## 十一、代码结构
 
 | 文件 | 作用 |
 |---|---|
@@ -984,7 +1052,7 @@ Gradle 由仓库自带的 Wrapper 8.7 提供，不需要单独安装。
 | `Prefs.kt` | 命令与开关的本地存储 |
 | `assets/eps_charge_watch.sh` | 守护脚本本体（开机自启 + 脱壳 + sysfs 轮询 + 调 provider 退出 + 满 77% 退出 + 闲置息屏 + 息屏归位 + 屏蔽 NFC 刷卡页 + 卸载自毁；v15 起省电判定只看前台，v16 起增加归位监视，v17 起归位默认走静默翻页，v19 起增加 NFC 屏蔽与自毁） |
 
-## 十一、已知问题与注意事项
+## 十二、已知问题与注意事项
 
 - **首次运行必须在 Magisk 弹窗点「允许」**，否则 `su -c id` 返回 `Permission denied`，
   App 会提示"未获得 root 权限"。可通过 logcat 过滤 `EPS` 标签排查。
@@ -1007,9 +1075,41 @@ Gradle 由仓库自带的 Wrapper 8.7 提供，不需要单独安装。
 - 换 MIUI / HyperOS 版本后，若 `content call` 报 `IllegalArgumentException` 或无效，
   说明 provider 的 method 或 key 变了，需要重新反编译确认。
 
-## 十二、更新日志
+## 十三、更新日志
 
-### v1.9（当前版本，`versionCode 10` / 脚本 v20）
+### v1.12（当前版本，`versionCode 13`）
+
+- **修「电视音量会自己涨到 46%」**：投屏一建立就把电视音量拉到记住的值
+  （默认 10%，硬上限 40%），日志 `cast start -> TV volume 10% (1 device)`
+- **40% 硬上限双向生效**：电视遥控器把音量调超 40% 时，立刻下发 40% 压回去并记住，
+  日志 `TV volume 46% over cap -> forced 40%`
+- **音量键每按一下都动 1%**：MiLink 回传的百分比是截断的（150 档下按一格常常还是同一个整数），
+  改成按手机当前档位四舍五入后再下发
+- 双向同步的防回环窗口 900ms → 1.5 秒，并加 2.5 秒同值去重，杜绝「手机改电视、电视又改手机」来回跳
+- 重挂混音失败自动重试一次（录制器刚建好时 MiLink 内部集合未初始化会抛 NPE）：
+  `kick capture done (743 uids, try 1)`
+- 新增第九章「投屏音频」，把两条链路的原理、现场证据、限制写清楚
+
+### v1.11（`versionCode 12`）
+
+- **修「游戏播十来分钟就断回手机」**（bug ②）：hook `MiPlayAudioService.runDownTimer()`，
+  全量音频模式下跳过那个 10 分钟 `CountDownTimer`，日志 `down timer suppressed (all-audio mode)`
+- **修「暂停音乐后开游戏没声」**（bug ①）：加 `EPS-AudioWatchdog` 守护线程，
+  每 1.5 秒查一次活跃播放器，出现新的 MEDIA / GAME / UNKNOWN 播放器就重新
+  `detachMixes + attachMixes`，等价于手动切一次「手机 → 电视」
+- 音量键接管范围从「有媒体会话时」扩到「整场投屏期间」：
+  `MicRecorder.prepare()` 置真、`release()` 置假
+- 电视机端 `volumeChange()` 回写手机媒体音量，音量条和电视同值
+
+### v1.10（`versionCode 11`）
+
+- **飞行模式只断 SIM**：WiFi / 蓝牙保持连接，投屏不断（`eps_flight_keep_radios=1`）
+- **全量音频投送**：`AudioMixingRule` 的 usage 规则补到 MEDIA / GAME / UNKNOWN，
+  并把 UID 数组换成「全部已安装 + 系统 UID」，游戏、抖音、提示音都跟电视走
+- 音量键 → 电视音量（`LocalVolumeChange` → `CmdSessionControl.setVolume`）
+- 设置页新增「投屏音频」一整组开关（全量音频 / 保留原 usage / 跳过 UID / 额外 usage）
+
+### v1.9（`versionCode 10` / 脚本 v20）
 
 - **新增彩蛋：屏蔽 NFC 刷卡弹窗**（第八章）。刷门禁时 MIUI 会整页弹出
   `com.miui.tsmclient/.ui.quick.DoubleClickActivity`（「请靠近读卡器」），
@@ -1126,7 +1226,7 @@ Gradle 由仓库自带的 Wrapper 8.7 提供，不需要单独安装。
   图标改为喜庆红底 + 金色闪电，全界面铺满红底
 - v1.3：新增「闲置息屏」，用 evdev 阻塞读监控真实触屏
 
-## 十三、参考
+## 十四、参考
 
 最初思路来自社区里的一个 Vector / Xposed 模块（通过注入 `system_server` 监听电量来写设置键）。
 该项目改为**普通 APK + root + 直接调用 PowerSaverProvider**，

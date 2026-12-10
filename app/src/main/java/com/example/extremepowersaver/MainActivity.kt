@@ -60,6 +60,10 @@ class MainActivity : AppCompatActivity() {
             //    不会再出现「能进省电但插电不退出」的情况。
             ChargeWatch.ensureInstalled(this)
 
+            // 把两个系统级开关写进 Settings.Global，Vector hook 读取。
+            // 不在这里做 ensureModule：那一步要走 Vector CLI，不能拖慢“打开即进省电”。
+            EpsFeatures.syncGlobals(this)
+
             val cmd = Prefs.command(this)
 
             // 3. 一致性守卫：已开启充电自动化、正在充电、且电量已超过退出门槛时，

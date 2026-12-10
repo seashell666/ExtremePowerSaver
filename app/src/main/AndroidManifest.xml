@@ -32,5 +32,19 @@
             android:label="@string/shortcut_long"
             android:excludeFromRecents="true" />
 
+        <!-- Vector / LSPosed 模块声明：本 APK 同时作为系统级功能模块 -->
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="超级省电扩展：飞行模式只断 SIM（保留 WiFi/蓝牙），并把手机全部音频接到小米电视。" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="93" />
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
+
     </application>
 </manifest>
