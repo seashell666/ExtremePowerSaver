@@ -202,6 +202,18 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 场景：小米手机投屏到小米电视（小米妙享 / MiLink），希望**手机所有声音**都从电视出，
 音量键直接控电视，并且尽量不被 MIUI 的投送策略打断。
 下面每一条都是真机实测结论，括号里写了它是「已验证有效」还是「已验证无效」，方便直接抄或直接避开。
+
+### A.0 想直接抄作业：六个挂钩点
+
+| 想达到的效果 | 挂哪里 | 关键点 |
+|---|---|---|
+| 全量音频（游戏/提示音也过去） | `AudioMixingRule.Builder.addRule / addMixRule`、`MiuiRecorder.createAudioRecord / updateUid` | UID 集合换成全部、usage 扩到 MEDIA / GAME / UNKNOWN |
+| 音量键控电视 + 40% 上限 | 手机侧 `LocalVolumeChange`、电视侧 `volumeChange` | `CmdSessionControl.setVolume`；1.5 秒防回环 + 2.5 秒同值去重 + 建采集后 3 秒静音守卫 |
+| 投送卡住自愈 | 反射取 `MiPlayAudioService.mDeviceManager` → `getAllDevice(false)` → `onSelectDevice(record, 4)` | 先选本地拆 mirror，1.2 秒后再选电视重建；`type=4` 不能省 |
+| 别被「无会话 10 分钟」踢掉 | `MiPlayAudioService.runDownTimer` | 直接把方法拦掉 |
+| 判断采集里有没有声 | `AudioRecord.read(ByteBuffer, int)` | 算 16-bit LE 的 RMS；`byte[]` 重载在这条链路上收不到 |
+| 现场调试开关 | `Settings.Global` 自定义键 | 本项目的：`eps_cast_rebridge` / `eps_game_rebridge` / `eps_tv_volume` |
+
 ### 目标：全量音频 + 音量键接管 + 40% 上限（v1.10 起）
 
 #### A.1 需求
