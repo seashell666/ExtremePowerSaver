@@ -179,6 +179,7 @@ class EpsHook : IXposedHookLoadPackage {
     // ------------------------------------------------------------------
 
     private fun hookMiLink(lpparam: XC_LoadPackage.LoadPackageParam) {
+        XposedBridge.log("[EPS] module build 2026-12-11-rebridge-loop")
         hookMicRecorder(lpparam)
         hookMiuiRecorderWrapper(lpparam)
         hookMiuiRecorder(lpparam)
@@ -186,7 +187,154 @@ class EpsHook : IXposedHookLoadPackage {
         hookTvVolumeMirror(lpparam)
         hookDownTimer(lpparam)
         hookCaptureLifecycle(lpparam)
+        hookPlayAudioServiceInstance(lpparam)
+        hookCapturePcmLevel(lpparam)
         startAudioWatchdog(lpparam)
+    }
+
+    /**
+     * v1.14：听采集到的 PCM 到底有没有声音。
+     *
+     * 现场教训：游戏刚启动时停在「更新公告 + 三角按钮」那一页，这页本身没有声音，
+     * 这时候重建投送没用 —— 等真正进游戏、音乐起来了，电视端还是那副「没有会话」的样子。
+     * 只有**在真有音频在流的时候**重建一次，电视才会开始放（用户实测确认）。
+     *
+     * 这里挂 MiLink 采集用的那条 AudioRecord 的 read()，算 RMS；
+     * 超过阈值就把 lastPcmLoudAt 更新一下，看门狗据此决定什么时候重建。
+     */
+    private fun hookCapturePcmLevel(lpparam: XC_LoadPackage.LoadPackageParam) {
+        val classLoader = lpparam.classLoader
+
+        fun onPcm(rms: Double) {
+            lastPcmRms = rms
+            val now = SystemClock.uptimeMillis()
+            lastPcmReadAt = now
+            if (rms > PCM_HEALTHY_RMS) lastPcmQuietSince = now
+            // 每 10 秒留一条电平心跳，方便现场判断「采集里到底有没有声音」
+            if (now - lastPcmLogAt > 10000L) {
+                lastPcmLogAt = now
+                XposedBridge.log("[EPS] pcm rms=%.0f".format(rms))
+            }
+        }
+
+        val hook = object : XC_MethodHook() {
+            override fun afterHookedMethod(param: MethodHookParam) {
+                try {
+                    val n = (param.result as? Int) ?: return
+                    if (n <= 0) return
+                    val arg = param.args.getOrNull(0)
+                    when (arg) {
+                        // 实际走的是这条：MicRecorder 用 read(ByteBuffer, int)
+                        is java.nio.ByteBuffer -> {
+                            val dup = arg.duplicate()
+                            dup.order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                            dup.position(0)
+                            dup.limit(minOf(n, dup.capacity()))
+                            var sum = 0.0
+                            var count = 0
+                            while (dup.remaining() >= 2) {
+                                val s = dup.short.toInt()
+                                sum += s.toDouble() * s
+                                count++
+                            }
+                            if (count > 0) onPcm(Math.sqrt(sum / count))
+                        }
+
+                        is ByteArray -> {
+                            if (n > arg.size) return
+                            var sum = 0.0
+                            var count = 0
+                            var i = 0
+                            while (i + 1 < n) {
+                                val s = ((arg[i + 1].toInt() shl 8) or (arg[i].toInt() and 0xFF)).toShort().toInt()
+                                sum += s.toDouble() * s
+                                count++
+                                i += 2
+                            }
+                            if (count > 0) onPcm(Math.sqrt(sum / count))
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
+        var hooked = 0
+        val p = Int::class.javaPrimitiveType!!
+        val signatures = arrayOf(
+            arrayOf<Class<*>>(java.nio.ByteBuffer::class.java, p),
+            arrayOf<Class<*>>(java.nio.ByteBuffer::class.java, p, p),
+            arrayOf<Class<*>>(ByteArray::class.java, p, p),
+            arrayOf<Class<*>>(ByteArray::class.java, p, p, p)
+        )
+        for (sig in signatures) {
+            try {
+                XposedHelpers.findAndHookMethod(AudioRecord::class.java, "read", *sig, hook)
+                hooked++
+            } catch (t: Throwable) {
+                XposedBridge.log("[EPS] hook AudioRecord.read failed: ${t.javaClass.simpleName}")
+            }
+        }
+        XposedBridge.log("[EPS] PCM level hooks: $hooked")
+    }
+
+    /**
+     * v1.14：记住 MIUI 新投送栈的 MiPlayAudioService 实例。
+     *
+     * 现场（v1.13 复查）：暂停音乐 → 进光遇，手机侧混音里有真实电平（-30 dB），
+     * WiFi 也在往电视发（约 300 kbps），但电视一声不出；用户手动「手机 → 电视」
+     * 切一次立刻恢复。抓日志确认那次切换实际走的是
+     * DeviceManager.onSelectDevice(record, type=4) → addOutputDevice → startMirror，
+     * 也就是整条 mirror 会话被停掉重建。
+     *
+     * 要复刻这个动作，必须拿到 DeviceManager 实例，所以先记住服务对象。
+     */
+    private fun hookPlayAudioServiceInstance(lpparam: XC_LoadPackage.LoadPackageParam) {
+        var hooked = 0
+        try {
+            val cls = XposedHelpers.findClass(
+                "com.miui.miplay.audio.service.MiPlayAudioService",
+                lpparam.classLoader
+            )
+            // 构造函数签名在不同 MIUI 版本上不完全一致，直接遍历声明的构造器挂钩。
+            for (ctor in cls.declaredConstructors) {
+                if (ctor.parameterTypes.size != 1) continue
+                if (ctor.parameterTypes[0] != Context::class.java) continue
+                try {
+                    XposedBridge.hookMethod(ctor, object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            audioSvcRef = param.thisObject
+                            XposedBridge.log("[EPS] play audio service captured")
+                        }
+                    })
+                    hooked++
+                } catch (t: Throwable) {
+                    XposedBridge.log("[EPS] hook ctor variant failed: ${t.javaClass.simpleName}")
+                }
+            }
+        } catch (t: Throwable) {
+            XposedBridge.log("[EPS] find audio.service class failed: ${t.javaClass.simpleName} ${t.message}")
+        }
+        // 兜底：设备列表一变就会走 onDeviceChange，顺手把实例记下来。
+        try {
+            XposedHelpers.findAndHookMethod(
+                "com.miui.miplay.audio.service.MiPlayAudioService",
+                lpparam.classLoader,
+                "onDeviceChange",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        if (audioSvcRef == null) {
+                            audioSvcRef = param.thisObject
+                            XposedBridge.log("[EPS] play audio service captured (device change)")
+                        }
+                    }
+                }
+            )
+            hooked++
+        } catch (t: Throwable) {
+            XposedBridge.log("[EPS] hook onDeviceChange failed: ${t.javaClass.simpleName} ${t.message}")
+        }
+        XposedBridge.log("[EPS] play audio service hooks: $hooked")
     }
 
     /**
@@ -337,6 +485,20 @@ class EpsHook : IXposedHookLoadPackage {
                         repairAudio(classLoader, "manual")
                     }
 
+                    // 调试开关：settings put global eps_cast_rebridge 1 手动触发一次「手机→电视」重连
+                    val rebridge = try {
+                        Settings.Global.getInt(cr, GLOBAL_CAST_REBRIDGE, 0) == 1
+                    } catch (t: Throwable) {
+                        false
+                    }
+                    if (rebridge) {
+                        try {
+                            Settings.Global.putInt(cr, GLOBAL_CAST_REBRIDGE, 0)
+                        } catch (_: Throwable) {
+                        }
+                        Thread { rebridgeCast("manual") }.apply { isDaemon = true }.start()
+                    }
+
                     val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: continue
                     // getActivePlaybackConfigurations / isActive / getClientUid 是 @SystemApi，
                     // 编译期 android.jar 里没有，统一走反射。
@@ -377,14 +539,67 @@ class EpsHook : IXposedHookLoadPackage {
                         kickCapture(classLoader)
                     }
 
-                    // 游戏（USAGE_GAME）新起来时，MiLink 的采集通道经常停在「能挂上但没声」
-                    // 的状态，用户手动切一次手机→电视才恢复。这里自动做一次等效的
-                    // 「停一下采集再开」：AudioRecord.stop()/start() 会让 submix 输出重建，
-                    // 游戏那条音轨连同它的音量效果器一起被重新挂载。
+                    // ── 游戏进行中的投送闭环重建（v1.14）──
+                    //
+                    // 现场事实：音乐暂停后进游戏，游戏音频确实被混进了 remote submix，
+                    // 但电视端播放器停在「没有会话」的状态上，谁都不出声；
+                    // 手动切一次「手机 → 电视」（内部是 onSelectDevice(record, 4)）
+                    // 才会重建整条投送会话，声音立刻回来。
+                    //
+                    // 判断「好了没有」只看采集电平：正常出声在 3000 以上，
+                    // 卡住时只有 100~300（几乎是静音）。所以做成闭环：
+                    //   游戏在前台 + 采集在流动 + 一直是低电平 → 重建一次；
+                    //   一旦电平回到正常区间，就认为这一局已经好了，不再折腾。
+                    if (gameUidsNow.isEmpty()) {
+                        if (now - lastGameSeenAt > 5000L) {
+                            lastPcmHealthyAt = 0L
+                            gameRebridgeAttempts = 0
+                        }
+                    } else {
+                        lastGameSeenAt = now
+                    }
+
+                    val pcmFlowing = now - lastPcmReadAt < 1500L
+                    if (pcmFlowing && lastPcmRms >= PCM_HEALTHY_RMS) lastPcmHealthyAt = now
+
+                    if (gameUidsNow.isNotEmpty() && now - lastGameDiagAt > 10000L) {
+                        lastGameDiagAt = now
+                        XposedBridge.log(
+                            "[EPS] game uids=${gameUidsNow.joinToString(",")} rms=${"%.0f".format(lastPcmRms)} " +
+                                "flow=$pcmFlowing healthyAgo=${now - lastPcmHealthyAt} tries=$gameRebridgeAttempts"
+                        )
+                    }
+
+                    // 6 秒没听到任何信号 → 认为这条投送哑了，重建一次（最多 3 次）
+                    val aliveAgo = if (lastPcmHealthyAt > 0L) now - lastPcmHealthyAt else Long.MAX_VALUE
+                    if (gameRebridgeEnabled() && gameUidsNow.isNotEmpty() && pcmFlowing &&
+                        aliveAgo > 6000L && gameRebridgeAttempts < 3 &&
+                        now - lastGameRepairAt > 25000L
+                    ) {
+                        lastGameRepairAt = now
+                        gameRebridgeAttempts++
+                        lastPcmHealthyAt = now
+                        XposedBridge.log(
+                            "[EPS] game audio stuck (attempt ${gameRebridgeAttempts}) -> rebridge cast"
+                        )
+                        Thread {
+                            try {
+                                Thread.sleep(1200L)
+                                if (audioCastAllEnabled() && tvAudioActive) {
+                                    rebridgeCast("game stuck")
+                                }
+                            } catch (_: Throwable) {
+                            }
+                        }.apply { isDaemon = true }.start()
+                    }
+
+                    // 回退路径（eps_game_rebridge = 0）：仍旧只重开采集
                     val gameNewcomers = gameUidsNow.filter { !seenGameUids.contains(it) }
                     seenGameUids.retainAll(gameUidsNow)
                     seenGameUids.addAll(gameUidsNow)
-                    if (gameNewcomers.isNotEmpty() && now - lastGameRepairAt > 15000L) {
+                    if (!gameRebridgeEnabled() && gameNewcomers.isNotEmpty() &&
+                        now - lastGameRepairAt > 15000L
+                    ) {
                         lastGameRepairAt = now
                         XposedBridge.log(
                             "[EPS] game audio appeared (${gameNewcomers.joinToString(",")}) -> schedule repair"
@@ -503,6 +718,76 @@ class EpsHook : IXposedHookLoadPackage {
             XposedBridge.log("[EPS] setParameters failed: ${t.javaClass.simpleName} ${t.message}")
         }
         refreshMediaVolume("repair")
+    }
+
+    /**
+     * v1.14：把投送会话真的「停一下再重建」，等价于用户手动「手机 → 电视」。
+     *
+     * 抓日志确认：那次切换在 MIUI 新投送栈里就是
+     * DeviceManager.onSelectDevice(record, type=4) → addOutputDevice → startMirror；
+     * 选回手机则是同一条路走本地设备分支（stopProjection + switchToLocal）。
+     * 所以这里照抄：先选本地（拆掉 mirror），等 1.2 秒再选电视（重建 mirror）。
+     *
+     * 为什么必须重建整条会话：现场电视端不出声时，手机侧混音电平是正常的
+     * （-30 dB）、WiFi 也仍在发（约 300 kbps），说明采集和上行都没问题，
+     * 卡住的是电视那一端的播放器；只有重开 mirror 才会重新下发音频会话。
+     */
+    private fun rebridgeCast(reason: String) {
+        val svc = audioSvcRef
+        if (svc == null) {
+            XposedBridge.log("[EPS] rebridge skipped: audio service not captured")
+            return
+        }
+        val dm = try {
+            XposedHelpers.getObjectField(svc, "mDeviceManager")
+        } catch (t: Throwable) {
+            XposedBridge.log("[EPS] rebridge: no device manager (${t.javaClass.simpleName})")
+            null
+        } ?: return
+
+        var local: Any? = null
+        var remote: Any? = null
+        try {
+            val devices = XposedHelpers.callMethod(dm, "getAllDevice", false) as? List<*>
+            devices?.forEach { rec ->
+                if (rec == null) return@forEach
+                try {
+                    val info = XposedHelpers.callMethod(rec, "getDeviceInfo")
+                    when (XposedHelpers.callMethod(info, "getType") as? Int ?: -1) {
+                        0 -> local = rec
+                        1 -> remote = rec
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        } catch (t: Throwable) {
+            XposedBridge.log("[EPS] rebridge list failed: ${t.javaClass.simpleName} ${t.message}")
+            return
+        }
+
+        XposedBridge.log(
+            "[EPS] rebridge start ($reason) local=${local != null} remote=${remote != null}"
+        )
+        try {
+            if (local != null) {
+                val r = XposedHelpers.callMethod(dm, "onSelectDevice", local, 4)
+                XposedBridge.log("[EPS] rebridge -> local ret=$r")
+            }
+        } catch (t: Throwable) {
+            XposedBridge.log("[EPS] rebridge local failed: ${t.javaClass.simpleName} ${t.message}")
+        }
+        try {
+            Thread.sleep(1200L)
+        } catch (_: Throwable) {
+        }
+        try {
+            if (remote != null) {
+                val r = XposedHelpers.callMethod(dm, "onSelectDevice", remote, 4)
+                XposedBridge.log("[EPS] rebridge -> remote ret=$r")
+            }
+        } catch (t: Throwable) {
+            XposedBridge.log("[EPS] rebridge remote failed: ${t.javaClass.simpleName} ${t.message}")
+        }
     }
 
     /** 把媒体音量的值原样再写一遍，逼音量效果器重新读一次（不动电视）。 */
@@ -1069,6 +1354,16 @@ class EpsHook : IXposedHookLoadPackage {
     private fun audioCastAllEnabled(): Boolean =
         globalFlag(GLOBAL_AUDIO)
 
+    /** 游戏起来时重连投送，默认开启；settings 里显式写 0 才回退成旧的重开采集。 */
+    private fun gameRebridgeEnabled(): Boolean {
+        val ctx = appContext() ?: return true
+        return try {
+            Settings.Global.getInt(ctx.contentResolver, GLOBAL_GAME_REBRIDGE, 1) != 0
+        } catch (t: Throwable) {
+            true
+        }
+    }
+
     /**
      * 调试用：eps_audio_uids 非空时只使用其中逗号分隔的 UID，
      * 便于验证 AudioMix 能接受的 UID 规则数量；为空则用全量列表。
@@ -1178,6 +1473,8 @@ class EpsHook : IXposedHookLoadPackage {
         private const val GLOBAL_TV_VOLUME = "eps_tv_volume"
         private const val GLOBAL_AUDIO_KICK = "eps_audio_kick"
         private const val GLOBAL_AUDIO_REPAIR = "eps_audio_repair"
+        private const val GLOBAL_CAST_REBRIDGE = "eps_cast_rebridge"
+        private const val GLOBAL_GAME_REBRIDGE = "eps_game_rebridge"
 
         /** 电视音量硬上限：用户要求任何情况下都不能超过 40%。 */
         private const val TV_VOLUME_MAX = 40
@@ -1235,6 +1532,55 @@ class EpsHook : IXposedHookLoadPackage {
         /** 上一次因为游戏起来而重挂采集的时刻。 */
         @Volatile
         private var lastGameRepairAt = 0L
+
+        /** MIUI 新投送栈 com.miui.miplay.audio.service.MiPlayAudioService 实例。 */
+        @Volatile
+        private var audioSvcRef: Any? = null
+
+        /** 采集里最近一次读到数据的时刻（哪怕全是静音）。 */
+        @Volatile
+        private var lastPcmReadAt = 0L
+
+        /** 采集里最近一次算出来的 RMS，便于现场看电平。 */
+        @Volatile
+        private var lastPcmRms = 0.0
+
+        /** 最近一次听到「有信号」的时刻；连续 6 秒没有就认为投送哑了。 */
+        @Volatile
+        private var lastPcmHealthyAt = 0L
+
+        /** 低电平持续段起点：用来判断「游戏在出声、但混音是哑的」。 */
+        @Volatile
+        private var lastPcmQuietSince = 0L
+
+        /** PCM 电平心跳日志的节流时间。 */
+        @Volatile
+        private var lastPcmLogAt = 0L
+
+        /** 最近一次看到游戏在前台的时刻。 */
+        @Volatile
+        private var lastGameSeenAt = 0L
+
+        /** 游戏状态诊断日志的节流时间。 */
+        @Volatile
+        private var lastGameDiagAt = 0L
+
+        /** 这一局已经重建过几次，兜住反复拆会话。 */
+        @Volatile
+        private var gameRebridgeAttempts = 0
+
+        /**
+         * 采集电平判据（16-bit PCM RMS）。
+         *
+         * 实测标定（2026-12-11 真机，48 kHz 立体声）：
+         *   - 数字静音 / 会话断掉：0 ~ 40
+         *   - 光遇正常出声（遇境、夜景等安静场景）：200 ~ 900
+         *   - 音乐或热闹场景：3000 ~ 11000
+         * 所以这里不追「多大声」，只判断「还有没有任何信号」：
+         * 连续 6 秒低于 80 才认为这条投送哑了，避免把安静场景误判成故障。
+         */
+        private const val PCM_HEALTHY_RMS = 80.0
+        private const val PCM_QUIET_RMS = 600.0
 
         /** AudioAttributes.USAGE_GAME */
         private const val USAGE_GAME = 14

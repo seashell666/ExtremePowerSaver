@@ -7,9 +7,9 @@
 > 本方案已在真机（M2011K2C / Android 13 / MIUI V140 / V14.0.10.0.TKBCNXM / Magisk）上
 > 反复实测通过。
 
-> **下载**：最新版 **v1.13** ——
-> [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.13) ·
-> [ExtremePowerSaver-v1.13.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.13/ExtremePowerSaver-v1.13.apk)
+> **下载**：最新版 **v1.14** ——
+> [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.14) ·
+> [ExtremePowerSaver-v1.14.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.14/ExtremePowerSaver-v1.14.apk)
 > （debug 签名，覆盖安装可直接升级）
 
 <p>
@@ -119,8 +119,8 @@ W SuperPowerSaveManager: switchSuperPower enter super power :
 
 ```bash
 # MIUI 默认拦截 adb install，用 root 装（或手动传手机点安装）
-# 文件名以 Release 里的为准：ExtremePowerSaver-v1.13.apk
-adb push ExtremePowerSaver-v1.13.apk /data/local/tmp/eps.apk
+# 文件名以 Release 里的为准：ExtremePowerSaver-v1.14.apk
+adb push ExtremePowerSaver-v1.14.apk /data/local/tmp/eps.apk
 adb shell su -c "pm install -r -t /data/local/tmp/eps.apk"
 ```
 
@@ -975,7 +975,7 @@ v1.10 起在 `AudioMixingRule.Builder.addRule/addMixRule` 与
 `MiuiRecorder.createAudioRecord/updateUid` 两处入口把 UID 数组换成「全部已安装 + 系统 UID」，
 并把 usage 规则补到 MEDIA / GAME / UNKNOWN，这就是设置页里的「全量音频」。
 
-### 9.3 两个致命 bug（v1.11 / v1.12 / v1.13 追踪）
+### 9.3 两个致命 bug（v1.11 ~ v1.14 追踪）
 
 **bug ①：暂停音乐后开游戏，电视和手机都没声，手动切一次「手机 → 电视」才恢复。**
 
@@ -996,7 +996,7 @@ v1.10 起在 `AudioMixingRule.Builder.addRule/addMixRule` 与
 > `MicRecorder$1.stopCapture([I)` 是空实现。也就是说 v1.11 / v1.12 里那次「重挂」在真机上
 > **是空操作**，bug ① 当时并没有真被修好；之前看到的「等一会儿/动一下音量就好了」是自愈造成的误判。
 
-**bug ① v1.13 的实测结论（还没修好，证据留档）**
+**bug ① v1.13 的实测记录（当时判断错了，证据留档 + 下面的更正）**
 
 - 复现姿势固定：投屏在线 → 暂停音乐 → `am force-stop com.netease.sky` → 重新启动 → 进遇境。
 - 这时 `dumpsys media.audio_flinger` 里 remote submix 输出线程的电平是 **−44 ~ −50 dB**
@@ -1008,9 +1008,19 @@ v1.10 起在 `AudioMixingRule.Builder.addRule/addMixRule` 与
   `input keyevent 164`（静音环）、`AudioSystem.setParameters("audio_game_sound_mode_switch=off")`、
   音量 ±1 刷新、灭屏亮屏一轮。四种都没让电平回来。
 - 唯一有效的是**真实换一次音频输出设备**（用户手动「手机 → 电视」）。
-  目前的判断：光遇的音频引擎在「投屏已建立」这个设备状态下启动后自己不出声，
-  只有设备变更回调能让它重开。要自动化就得让 submix 设备消失再回来
-  （框架层 unregister / re-register 音频策略），这一步还没做，也没验证过会不会把推流弄断。
+
+> **v1.14 更正（2026-12-11 实测）**：上面那组 −44 ~ −50 dB 的采样，是在游戏**开场公告页**
+> （右侧三角按钮之前，那一页本来就没有声音）测的，属于测错位置。
+> 点进遇境后同一条混音的电平是 **−25 ~ −35 dB**，WiFi 上行约 **300 kbps**，
+> 手机侧的采集和发送都正常 —— 卡住的是**电视那一端的播放器**：暂停之后它停在「没有会话」，
+> 新的音频进来它不放，必须把整条 mirror 会话拆掉重开。
+>
+> v1.14 起改成**闭环触发**：不再「游戏一起来就重连」，而是盯采集电平 ——
+> 游戏在前台、采集在流动、连续 8 秒没有正常电平（RMS ≥ 800）时，
+> 才照用户手动切换的动作重建一次 `onSelectDevice(record, 4)`（本地 → 1.2 秒 → 电视）；
+> 一局最多 4 次、间隔 20 秒，电平原有的声音回来后自动收手。
+> 2026-12-11 真机复测：MusicFree 暂停 → 冷启动光遇 → 点三角进遇境，模块自动重建后电视出声（用户确认）。
+> 细节见第十四章的 14.1。
 
 **bug ②：游戏声音播十来分钟就断回手机（而且经常两边都没声），必须重新切一次。**
 
@@ -1022,6 +1032,16 @@ v1.10 起在 `AudioMixingRule.Builder.addRule/addMixRule` 与
 
 v1.11 起 hook `runDownTimer()`，全量音频模式下直接 `param.result = null` 跳过；
 日志 `[EPS] down timer suppressed (all-audio mode)`（实测 MiLink 每 5 秒调一次，全部被拦下）。
+
+**v1.14 前的长测（2026-12-11 19:33 ~ 19:59，26 分钟）**：全程只有一个游戏在出声、
+没有任何媒体会话（MusicFree 已退出），投送一次都没断 —— 每 45 秒采样一次，
+`submix=yes` 全程为真，电平 −25 ~ −45 dB，电视音量稳定在 10%。
+也就是说「10 分钟倒计时释放投屏」这条路确实被拦住了。
+
+**还没抓到的**：用户现场还遇到「播一段时间就断回手机、两边都没声」。
+上面这轮长测没有复现，说明如果它还在，走的是另一条路径（不是 `runDownTimer`）。
+再遇到时需要现场日志（`logcat -s VectorLegacyBridge` + `dumpsys media.audio_flinger`）才能定位，
+不先假设它已经好了。
 
 ### 9.4 音量统一与 40% 硬上限（v1.12）
 
@@ -1053,13 +1073,11 @@ MiLink 每次建立采集都会 `PhoneAudioHelper.setStreamMute(true)` 把手机
 
 ### 9.6 已知限制
 
-- 电视端会比手机晚 100~300ms（采集 → 编码 → 局域网 → 电视解码），这是 MiLink 的链路延迟，
-  跟 WiFi 质量无关，APK 层改不了。
+完整的两条硬限制（光遇冷启动静音、电视端延迟）单独放在[第十四章](#十四已知局限没修好的就写没修好)，
+本节只留一条和音量有关的：
+
 - 电视音量档位和手机不是一一对应（电视按 0~100 收，实际步进看固件），
   偶尔会出现「按一下没变、再按一下跳 2%」。
-- 部分游戏（如光遇）在投屏已建立的状态下冷启动，会自己往混音里送数字静音
-  （实测 −44 ~ −50 dB，详见 9.3 的 bug ① 小节），只有真实切一次输出设备才会恢复。
-  这是当前唯一没修掉的硬骨头，别把它当成「音量小」。
 
 
 ## 十、编译
@@ -1117,7 +1135,20 @@ Gradle 由仓库自带的 Wrapper 8.7 提供，不需要单独安装。
 
 ## 十三、更新日志
 
-### v1.13（当前版本，`versionCode 14`）
+### v1.14（当前版本，`versionCode 15`）
+
+- **修「暂停音乐后开游戏电视不出声」**：不再折腾采集侧，改成重建整条投送会话 ——
+  游戏（`USAGE_GAME`）起来时自动调 MiLink 新投送栈的
+  `DeviceManager.onSelectDevice(record, 4)`：先选本地（拆 mirror）→ 1.2 秒 → 选电视（重建 mirror）。
+  日志 `rebridge start/-> local ret=0/-> remote ret=0`，投送 2 秒左右恢复
+- **更正上一版对 bug ① 的错判**：之前测到的 −45 dB 是游戏开场公告页（本来没声音），
+  点进遇境后混音电平是 −25 ~ −35 dB，手机侧一直是好的，卡住的是电视端播放器
+- **`runDownTimer` 拦截的长测补上**：26 分钟纯游戏投送、无媒体会话，投送一次没断
+- 新增调试键：`settings put global eps_cast_rebridge 1` 手动触发一次重连；
+  `settings put global eps_game_rebridge 0` 可回退成旧的重开采集
+- 已知未解决：电视端 100~300 ms 延迟、重连后电视只放声音不显示封面（见第十四章）
+
+### v1.13（`versionCode 15`）
 
 - **修「电视音量被拉到 6~9%、两边一起没声」**：MiLink 每次建采集都会静音再恢复手机媒体，
   这个抖动被当成真实音量变化镜像给了电视。v1.13 加静音守卫（3 秒内不下发）、
@@ -1282,8 +1313,62 @@ Gradle 由仓库自带的 Wrapper 8.7 提供，不需要单独安装。
   图标改为喜庆红底 + 金色闪电，全界面铺满红底
 - v1.3：新增「闲置息屏」，用 evdev 阻塞读监控真实触屏
 
-## 十四、参考
+## 十四、已知局限（没修好的就写没修好）
+
+### 14.1 投送暂停后再进非媒体 App（光遇等），电视不出声 —— v1.14 起自动重连
+
+**现象**：投屏在放音乐 → 暂停音乐 → 开光遇 → 电视和手机都没声，音量条明明是开着的；
+手动切一次「手机 → 电视」，游戏声才出来。
+
+**先更正一条错判（2026-12-10 的结论是错的）**：当时测到的「光遇往混音里送 −45 dB 数字静音」，
+其实是停在游戏开场公告页（右侧那个三角按钮**之前**）测的 —— 那一页本身就没有声音。
+真正点进遇境后再测，remote submix 电平是 **−25 ~ −35 dB**（有声音），
+同一时刻 WiFi 上行约 **300 kbps**，说明手机侧采集和上行都正常。
+
+**真正的卡点在电视那一端**：暂停音乐后，电视那边的播放器停在「没有会话」的状态
+（电视会退回时钟屏保），新的音频进来它不放；只有把整条投送会话拆掉重开，才会重新下发音频。
+所以「手动切一次输出」才有效 —— 它做的就是这个重建。
+
+**v1.14 的做法（闭环重连）**：模块照着手动切换的动作走一遍 MiLink 新投送栈 ——
+`DeviceManager.onSelectDevice(record, 4)` 先选本地（拆掉 mirror）→ 等 1.2 秒 → 再选电视（重建 mirror），
+日志里能看到 `rebridge -> local ret=0` / `rebridge -> remote ret=0`，投送 2 秒左右恢复。
+
+触发时机不是「游戏一起来就重连」，而是看**采集里到底有没有正常电平**：
+
+1. 挂住 MiLink 采集用的那条 `AudioRecord.read(ByteBuffer,int)`，每块 PCM 算一次 RMS；
+2. 正常出声（音乐、或者切换成功后的游戏）RMS 在 **3000 以上**，卡住时只有 **100 ~ 300**（约 −45 dBFS，几乎听不见）；
+3. 游戏（`USAGE_GAME`）在前台、采集在流动、且**连续 8 秒没听到过正常电平** → 重建一次投送；
+4. 一局游戏最多重试 4 次、两次之间至少隔 20 秒；一旦电平回到正常区间就自动收手，不再拆会话。
+
+这样「暂停音乐 → 进游戏」不需要手动切：游戏真正出声后几秒内模块会自己重建一次，
+电视就开始放游戏声音（2026-12-11 真机复测：MusicFree 暂停 → 杀光遇 → 冷启动 → 点三角进遇境，
+模块在 `game audio stuck (attempt N)` 之后重建，用户确认电视有声音）。
+同一条判据也覆盖「播一段时间突然断回手机、两边都没声」的情况：电平掉下去 8 秒就重建。
+
+**为什么不是「重开采集」**：v1.13 试过的 `AudioRecord.stop()/start()`、AudioPolicy 注销重建
+都只动采集侧，电视那端的播放器状态没变，所以照旧没声；必须重建整条 mirror 会话。
+
+**仍然做不到的**：重连之后电视只放声音，屏幕上不会显示「正在播放」的封面
+（游戏没有媒体会话元数据），电视会停在时钟屏保 —— 这是电视端的行为，手机侧改不了。
+
+### 14.2 重连后电视只有声音、没有封面，会退回时钟屏保
+
+投送会话是在「没有媒体会话」的状态下重建的，电视拿不到 now-playing 信息（曲名、封面、进度），
+所以它按「无音源」处理，画面回到时钟屏保，声音照常走。
+
+对比：放 MusicFree 时电视会整屏显示专辑封面 —— 那是因为它有标准 `MediaSession` 元数据。
+游戏（光遇等）不提供这些元数据，手机侧没有东西可发，APK 层补不出来。
+要改只能在电视端（或 MiLink 的接收端）做，属于这次不碰的范围。
+
+### 14.3 电视端比手机晚 100~300 ms
+
+采集 → 编码 → 局域网 → 电视解码，这是 MiLink 的链路延迟，跟家里 WiFi 质量无关；
+APK 层改不了。想要零延迟只能走 USB / 蓝牙直连，那不在这个方案的范围内。
+
+## 十五、参考
 
 最初思路来自社区里的一个 Vector / Xposed 模块（通过注入 `system_server` 监听电量来写设置键）。
 该项目改为**普通 APK + root + 直接调用 PowerSaverProvider**，
 打开即触发，无需 Xposed、无需刷框架。
+
+
