@@ -1,13 +1,11 @@
 # 超级省电 APK（ExtremePowerSaver）
 
-小米 11 / Android 13 / MIUI 14 上一键进入「超级省电模式」的 Kotlin APK。
-**打开即执行**，无需点击；通过 root 调用 MIUI 原生开关，效果与手动点击完全一致
-（含切换深色省电桌面、关闭后台、限制性能等）。
+小米 / 红米 / POCO 上把「超级省电」变成**点一下就好**的小工具，顺带把充电、息屏、投屏音频这几件天天要动手的事自动化掉。
 
-> 本方案已在真机（M2011K2C / Android 13 / MIUI V140 / V14.0.10.0.TKBCNXM / Magisk）上
-> 反复实测通过。
+打开即执行，不用点按钮；全部动作走 root 调用 MIUI 自己的接口，效果和手动点完全一致。
+真机验证环境：小米 11（M2011K2C）/ Android 13 / MIUI 14（V14.0.10.0.TKBCNXM）/ Magisk。
 
-> **下载**：最新版 **v1.14** ——
+> **下载**：最新版 **v1.14**
 > [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.14) ·
 > [ExtremePowerSaver-v1.14.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.14/ExtremePowerSaver-v1.14.apk)
 > （debug 签名，覆盖安装可直接升级）
@@ -15,36 +13,23 @@
 <p>
   <img src="docs/home.png" width="230" alt="打开即进入超级省电">
   <img src="docs/settings.png" width="230" alt="命令设置页">
-</p>
-<p>
-  <img src="docs/settings2.png" width="270" alt="设置页全貌：命令 / 充电自动退出 / 闲置息屏 / 息屏归位主屏 / NFC 刷卡弹窗（彩蛋）">
+  <img src="docs/settings2.png" width="270" alt="设置页全貌">
 </p>
 
-## 外观
+---
 
-- **图标**：喜庆大红底 + 金黄色闪电，走 adaptive icon（自适应图标），
-  在圆角方形 / 圆形 / 水滴等不同启动器蒙版下都是红底闪电。
-- **界面**：主界面、设置页统一铺满大红底色（状态栏、导航栏同色，视觉无缝），
-  内容放在白色卡片里；加载中、成功、失败、跳过等任何状态都是同一套红底，
-  不会闪出黑屏或白屏。
+## 它能做什么
 
-## 功能
-
-- **打开即进入**：点图标直接切到 MIUI 原生超级省电模式，无确认弹窗、无需二次点击。
-- **插电自动退出**：进入省电后接上电源，1~8 秒内自动退出。
-  由 root 守护进程实现（不依赖 App 存活），因此超级省电把 App 冻结后依然有效。
-- **充电满 77% 自动退出**：充电中如果还停在超级省电里（插电后又手动进去的那种），
-  电量一超过 77% 就自动退出超级省电；此时没在用手机（前台是桌面）才顺带息屏。
-- **闲置息屏**：连续 7 分 27 秒（447 秒）没有任何触屏，自动退回桌面默认主页面并息屏。
-  只认真实触屏（不看按键、传感器），**超级省电模式下不生效**。
-- **息屏归位主屏**：在桌面但不在第一页的时候息屏，7 秒后桌面自己翻回主页面，
-  **全程屏幕不亮**；7 秒内又亮屏则保持原样。见第六章。
-- **跳过过渡空白**：归位默认用「静默翻页」，亮屏第一帧就是完整主屏，
-  不会先黑一下、再只显示壁纸。见 6.7 / 6.8。
-- **屏蔽 NFC 刷卡弹窗**（彩蛋）：刷门禁时不再弹出整页「请靠近读卡器」，
-  卡模拟本身不受影响。见第八章。
-- **卸载即自毁**：卸掉 APK 之后，守护脚本不会继续留在 `service.d` 里作妖。见第七章。
-- **命令可改**：默认内置「进入 / 退出」两条命令，也可以换成任意 root 命令。
+| 功能 | 一句话说明 | 细节 |
+|---|---|---|
+| **一键超级省电** | 点图标直接切到 MIUI 原生超级省电桌面，无弹窗 | [第二章](#二真正的调用方式本-apk-用的就是它) |
+| **插电自动退出** | 进省电后接上电源，1~8 秒内自动退出；靠 root 守护脚本，App 被冻结也有效 | 附录 B · 第四章 |
+| **满 77% 退出** | 充电中还停在省电里，电量过 77% 自动退出（前台是桌面时顺带息屏） | 附录 B · 4.8 |
+| **闲置息屏** | 447 秒没有真实触屏 → 回默认主页并息屏；省电模式下不生效 | 附录 B · 第五章 |
+| **息屏归位主屏** | 在桌面非首页息屏，7 秒后静默翻回主屏，全程屏幕不亮 | 附录 B · 第六章 |
+| **投屏音频全量接管** | 音乐/抖音/游戏/提示音全部从电视出，音量键直接控电视，硬上限 40% | 附录 A |
+| **屏蔽 NFC 刷卡弹窗** | 刷门禁不再弹整页「请靠近读卡器」，卡模拟本身不受影响 | 附录 B · 第八章 |
+| **卸载即自毁** | 卸掉 APK，守护脚本不会偷偷留在 `service.d` 里 | 附录 B · 第七章 |
 
 ## 环境要求
 
@@ -52,19 +37,350 @@
 |---|---|
 | 机型 | 小米 / 红米 / POCO —— 依赖 `com.miui.securitycenter` 的 `PowerSaverProvider` |
 | 系统 | MIUI（实测 MIUI 14 / Android 13）；必须 **root**（Magisk / KernelSU / APatch） |
+| 投屏音频 | 额外需要 **Vector / Xposed**（模块会注入 `com.milink.service`） |
 | 构建 | JDK 17 + Android SDK 34（`compileSdk 34`） |
 
-非小米系机型没有 `com.miui.powercenter.powersaver` 这个 provider，**装上也无法工作**。
+非小米系机型没有这个 provider，**装上也无法工作**。
 
-## 免责声明
+## 快速开始
 
-本工具通过 root 调用 MIUI 系统服务的非公开接口，**使用风险自负**。
-作者仅在自己的设备上验证；不同 MIUI 版本、机型、地区版可能行为不同，
-甚至可能因系统差异导致功能无效。请自行评估后再安装。
+```bash
+# MIUI 默认拦截 adb install，用 root 装（也可以手动传到手机点安装）
+adb push ExtremePowerSaver-v1.14.apk /data/local/tmp/eps.apk
+adb shell su -c "pm install -r -t /data/local/tmp/eps.apk"
+```
+
+1. 打开 App → **首次会弹 Magisk 授权，必须点「允许」**（建议选「永久」）。
+2. 之后点图标就进超级省电；长按图标 → 「命令设置」可以改命令、切预设、开关那四个自动化。
+3. 装完投屏音频模块后，务必执行一次 `adb shell su -c "am force-stop com.milink.service"`，
+   让 MiLink 重新加载钩子（不重启就还是旧逻辑）。
+
+## 它是怎么做到的（一页纸）
+
+整个项目只有三块东西，互相不耦合：
+
+1. **一个普通 APK**：点开就用 root 调 `content call` 调 MIUI 的 `PowerSaverProvider`，
+   没有 Xposed 也能用（省电 / 充电 / 息屏 / NFC 都靠它和它装的脚本）。
+2. **一个 root 守护脚本**（`assets/eps_charge_watch.sh`，装到 `/data/adb/service.d`）：
+   轮询 sysfs 的电量与充电状态，负责插电退出、满 77% 退出、闲置息屏、息屏归位、NFC 屏蔽、卸载自毁。
+   放在 App 外面，所以超级省电冻结 App 也照样跑。
+3. **一个 Vector/Xposed 模块入口**（`EpsHook.kt`，注入 `com.milink.service`）：
+   把 MiLink 的投送从「只送媒体」改成「全部音频」，接管音量键，并在投送卡住时自动重建会话。
+
+## 技术难点速览
+
+真正花时间的是下面这些坑，结论列在这里，过程与证据都放在附录，方便别的项目直接抄：
+
+- **`EXTREME_POWER_SAVE_MODE_OPEN` 是个没人监听的假键**，写进去系统毫无反应；能真正切换的只有 `PowerSaverProvider.call("changeSuperPowerMode")`。→ 附录 B 第一、二章
+- **投送默认只带 `USAGE_MEDIA`**：游戏、提示音根本不在 `AudioMixingRule` 里，所以「只有音乐能过去」。→ 附录 A · A.2
+- **暂停音乐后再进游戏，两边都没声**：卡点不在手机，而是电视端播放器停在「没有会话」；只有把整条 mirror 会话拆掉重开（`onSelectDevice(record, 4)`）才恢复。→ 附录 A · A.3
+- **无媒体会话 10 分钟必断投屏**：`runDownTimer()` 到点就把整条投送释放掉，游戏没有 MediaSession，所以必中。→ 附录 A · A.4
+- **建采集瞬间的静音抖动会把电视音量拉到 0**，听感是「突然两边都没声」。→ 附录 A · A.5
+- **卸载自毁的判据不能看 `/data/data`，也不能只信 `pm list packages`**，两者都会骗人。→ 附录 B · 第七章
+
+## 已知局限
+
+- **投屏只出声、不显示封面**：重连后电视拿不到 now-playing（游戏没有 MediaSession），画面会退回时钟屏保。电视端行为，手机侧补不出来。→ 附录 A · A.7
+- **电视比手机晚 100~300 ms**：MiLink 采集/编码/局域网/解码的链路延迟，与家里 WiFi 无关，APK 层改不了。→ 附录 A · A.8
+- **投屏偶发断流还没完全定性**：`runDownTimer` 那条已被拦死，另一条路径现场遇到过、长测没复现；v1.14 起用「电平掉 6 秒就自动重建」兜底，但还没有一次「断了又自己回来」的实证。→ 附录 A · A.4
+- **电视音量步进不线性**：电视按 0~100 收，实际步进看固件，偶尔「按一下没变、再按一下跳 2%」。
+- **卸载不一定能还原 NFC 组件**：正常路径脚本会自己还原；如果卸载前手动清过 `/data/local/tmp`，标记丢了就要手动 `pm enable`。
+
+## 常见问题
+
+- **点了没反应 / 提示没 root**：先在 Magisk 里确认「超级省电」是允许状态；再看 `adb logcat -s EPS:*`。
+- **判断「插没插电」别用 `BatteryManager.isCharging()`**：这台机器插着 USB 时它返回 `false`。
+  要用 `ACTION_BATTERY_CHANGED` 的 `EXTRA_PLUGGED != 0`，和内核 sysfs 同源。
+- **卸载重装后开关失效**：新 APK 是新 UID，Magisk 旧授权失效，重新授权即可（日志里是 `Permission denied`）。
+- **换 MIUI / HyperOS 版本后 `content call` 报错**：说明 provider 的 method 或 key 变了，要重新反编译确认。
+
+## 代码结构
+
+| 文件 | 作用 |
+|---|---|
+| `MainActivity.kt` | 打开即执行：检查 root → 执行命令 → 提示 → 退出；含「充电已过 77% 就不进入」守卫 |
+| `RootShell.kt` | su 探测与 `su -c` 执行封装（多路径 + 超时 + 中断容错） |
+| `ChargeWatch.kt` | 守护脚本的安装/启停/状态查询（写 service.d、拉起、校验 pid、脚本版本比对） |
+| `SettingsActivity.kt` | 命令编辑、预设、立即测试、四个自动化开关与守护状态 |
+| `Prefs.kt` | 命令与开关的本地存储 |
+| `hook/EpsHook.kt` | Vector/Xposed 模块：注入 `com.milink.service`，全量音频 / 音量接管 / 会话重建 |
+| `assets/eps_charge_watch.sh` | 守护脚本本体（开机自启 + 轮询 + 退出 + 息屏 + 归位 + NFC + 自毁） |
+
+## 编译
+
+需要 JDK 17 + Android SDK（platform 34），仓库自带 Gradle Wrapper 8.7。
+
+```bash
+# local.properties 里写你自己的 SDK 路径（已被 .gitignore 排除）
+echo "sdk.dir=/path/to/Android/sdk" > local.properties
+
+./gradlew assembleDebug
+# 产物：app/build/outputs/apk/debug/app-debug.apk
+```
+
+> 从 GitHub 克隆后如果提示 `./gradlew: Permission denied`，先 `chmod +x gradlew`
+> —— 通过网页或 API 上传的文件不携带可执行位。
+
+## 更新日志
+
+### v1.14（当前版本，`versionCode 15`）
+
+- **修「暂停音乐后开游戏，电视和手机都没声」**：改成重建整条投送会话 ——
+  `DeviceManager.onSelectDevice(record, 4)`：先选本地（拆 mirror）→ 1.2 秒 → 选电视（重建 mirror）
+- **触发改成闭环**：hook 采集侧 `AudioRecord.read(ByteBuffer,int)` 算 PCM RMS，
+  游戏在前台 + 连续 6 秒没有信号（RMS < 80）才重建；一局最多 3 次、间隔 25 秒，信号回来就收手
+- 同一条判据顺带兜住「播一段时间断回手机、两边都没声」
+- **更正上一版的错判**：之前测到的 −45 dB 是在游戏开场公告页（本来没声音）测的；
+  进遇境后电平是 −25 ~ −35 dB，手机侧一直正常，卡住的是电视端播放器
+- README 重构：技术细节全部挪进附录，新增可复用的「投屏音频攻关笔记」
+
+### v1.13（`versionCode 14`）
+
+- 修「电视音量被拉到 6~9%、两边一起没声」：静音守卫 + 电视回声抑制 + 建采集后刷新一次媒体音量
+- 重开采集绕开编码器：只对 `mMic` 的 AudioRecord 做 stop → 220ms → start
+  （`pause()/resume()` 会打崩 `com.milink.service:audio`，已弃用）
+- 更正文档：v1.11 / v1.12 的「重挂」在真机上是空操作，bug ① 当时并没修好
+
+### v1.12（`versionCode 13`）
+
+- 投屏建立时把电视音量拉到记住的值（默认 10%，硬上限 40%）
+- 音量键每按一下稳定动 1%，双向同步带防回环与去重
+
+<details>
+<summary>更早的版本（v1.11 及以前）</summary>
+
+### v1.11（`versionCode 12`）
+
+- 修 bug ②：hook `runDownTimer()`，跳过「无媒体会话 10 分钟」倒计时
+- 修 bug ①：新增 `EPS-AudioWatchdog`（后来证明是空操作，见 v1.13 更正）
+- 音量键接管扩到整场投屏；电视端音量回写手机媒体音量
+
+### v1.10（`versionCode 11`）
+
+- 投屏「全量音频」：把混音规则扩到全部 UID + MEDIA/GAME/UNKNOWN
+
+### v1.9（`versionCode 10` / 脚本 v20）
+
+- NFC 刷卡弹窗屏蔽、卸载自毁、脚本热升级
+
+### v1.8（`versionCode 9` / 脚本 v17）
+
+- 息屏归位改「静默翻页」，亮屏第一帧就是完整主屏
+
+### v1.7（`versionCode 8` / 脚本 v16）
+
+- 新增息屏归位主屏（让桌面 Activity 重建一次）
+
+### v1.6（`versionCode 7` / 脚本 v15）
+
+- 修 v1.5 的误判：判定被 `dumpsys` 的历史文本骗了
+
+### v1.5（`versionCode 6` / 脚本 v14）
+
+- 新增「充电中电量超过 77% → 退出超级省电」
+
+### v1.4（`versionCode 5` / 脚本 v12）
+
+- 闲置息屏改用 evdev 阻塞读，只认真实触屏
+
+### v1.0 ~ v1.3（开发过程）
+
+- 打通 `PowerSaverProvider` 调用；加充电自动退出守护；图标改为红底金闪电；新增闲置息屏
+
+</details>
 
 ---
 
-## 一、重要：网上流传的 `EXTREME_POWER_SAVE_MODE_OPEN` 是无效的
+# 附录
+
+前面是「怎么用」，从这里开始是「为什么这么做、踩过哪些坑」。
+这一部分是给以后要改这个项目、或者要在别的 MIUI 设备上复用同一套思路的人看的，
+可以按需跳读。
+
+## 附录 A：投屏音频全量接管（可复用攻关笔记）
+
+场景：小米手机投屏到小米电视（小米妙享 / MiLink），希望**手机所有声音**都从电视出，
+音量键直接控电视，并且尽量不被 MIUI 的投送策略打断。
+下面每一条都是真机实测结论，括号里写了它是「已验证有效」还是「已验证无效」，方便直接抄或直接避开。
+### 目标：全量音频 + 音量键接管 + 40% 上限（v1.10 起）
+
+#### A.1 需求
+
+- 投屏到小米电视（小米妙享 / MiLink）后，手机上的**所有**声音都要从电视出：
+  音乐（MusicFree）、抖音、游戏（光遇）里的音乐和音效、系统提示音，
+  而不是只有带 MediaSession 的播放器。
+- 音量键直接控制**电视音量**，手机上那条音量条和电视是同一个值 ——
+  不再「两个通道各调各的」。
+- 电视音量**任何情况下不超过 40%**，常态 10% 左右（不吵邻居）。
+
+#### A.2 为什么默认只有「媒体」会过去
+
+MiLink 的 `MiuiAudioPlaybackRecorder.createRecorder()` 只给 `USAGE_MEDIA` 加了一条
+`AudioMixingRule`，再加当时那一个播放器 UID 的 `addMixRule`。所以换一个 App
+（尤其游戏，`USAGE_GAME`）就不在规则里；暂停再播、切歌，UID 集合也可能对不上。
+
+v1.10 起在 `AudioMixingRule.Builder.addRule/addMixRule` 与
+`MiuiRecorder.createAudioRecord/updateUid` 两处入口把 UID 数组换成「全部已安装 + 系统 UID」，
+并把 usage 规则补到 MEDIA / GAME / UNKNOWN，这就是设置页里的「全量音频」。
+
+#### A.3 投送卡住：暂停音乐后再进游戏，电视和手机都没声
+
+**结论（v1.14，已真机验证）**：卡点在**电视那一端**，不在手机。
+
+- 暂停音乐后，电视端播放器停在「没有会话」的状态；新的音频进来它不放，画面会退回时钟屏保。
+- 用户手动切一次「手机 → 电视」之所以有效，是因为它把整条 mirror 会话拆掉重开了 ——
+  反编译确认实际动作是 `DeviceManager.onSelectDevice(record, 4)` →
+  `addOutputDevice` → `startMirror`（type=4 是关键参数；type=0 是本地音箱）。
+- 所以修法不是「把声音重新混一遍」，而是**重建会话**：
+  `onSelectDevice(local, 4)` → 等 1.2 秒 → `onSelectDevice(remote, 4)`。
+
+**触发时机（这一条最容易做错）**：不能在「游戏一起来」就重建 ——
+游戏冷启动会先停在更新公告页，那页本来就没有声音，这时候重建是白做。
+v1.14 改成看采集电平，形成闭环：
+
+1. hook 采集侧的 `AudioRecord.read(ByteBuffer, int)`（MicRecorder 走的就是这个重载，
+   不是 `byte[]` 那个；只挂 byte[] 会一条都收不到），每块 PCM 算 RMS；
+2. 电平标定（16-bit PCM）：数字静音 / 会话断掉 **0 ~ 40**；游戏正常出声 **200 ~ 900**；音乐 **3000+**；
+3. 游戏（`USAGE_GAME`）在前台 + 采集在流动 + **连续 6 秒 RMS < 80** → 重建一次；
+4. 一局最多 3 次、间隔 25 秒；信号一回来就收手，不再拆会话。
+
+**实测**（2026-12-11，小米 11 / MIUI 14）：MusicFree 播放 → 暂停 → `force-stop` 光遇 →
+冷启动 → 点右侧三角进遇境，日志出现 `game audio stuck (attempt 1) -> rebridge cast`，
+随后电平 311 → 759 → 930、`healthyAgo=0`，电视出声（用户确认），全程没有手动切换。
+
+**已验证无效的手段**（别再走一遍）：`AudioRecord.stop()/start()` 重开采集、
+`MicRecorder.pause()/resume()`（会打崩 `com.milink.service:audio`，CodecException 0xfffffff3）、
+`keyevent 164` 静音环、`audio_game_sound_mode_switch=off`、音量 ±1 刷新、
+AudioPolicy 注销重建、`miui.media.MiuiAudioPlaybackRecorder.createRecorder/updateUid`
+（ROM 里直接抛 `UnsupportedOperationException`）。这些全都只动采集侧，电视端会话状态没变。
+
+<details>
+<summary>历史：三次走错的判断（留档，免得后来人重走）</summary>
+
+**bug ①：暂停音乐后开游戏，电视和手机都没声，手动切一次「手机 → 电视」才恢复。**
+
+现场证据：游戏的 AAudio 音轨确实被路由进了 remote submix（`deviceId` 是混音设备），
+但整条混音输出只有 −45 ~ −50 dB；手动切换一次输出后立刻恢复。
+
+- v1.11：加 `EPS-AudioWatchdog` 守护线程，每 1.5 秒轮询
+  `AudioManager.getActivePlaybackConfigurations()`，一出现新的 MEDIA / GAME / UNKNOWN
+  播放器就调 `ICaptureCallBack.startCapture(uids, 48000, CHANNEL_IN_STEREO, PCM_16BIT)`，
+  等价于手动切换时那次 `detachMixes + attachMixes` 的「重挂」。
+- v1.12：重挂失败（录制器刚建好时 MiLink 内部集合还没初始化，会抛 NPE）自动隔 900ms 重试一次；
+  实测日志 `kick capture done (743 uids, try 1)`。
+- 重挂之后新播放器的音轨会重新挂进 submix，绕开「电视那头播放器还停在暂停状态」这一层。
+
+> **更正（v1.13 反编译 + 实测）**：ROM 框架里的 `miui.media.MiuiAudioPlaybackRecorder`
+> `createRecorder(III[II)` 与 `updateUid(int[], AudioRecord)` **都直接 `throw new UnsupportedOperationException`**，
+> `MicRecorder$1.startCapture([IIII)` 只把参数存进字段（`mUidList/mSampleRate/mChannelConfig/mFormat`），
+> `MicRecorder$1.stopCapture([I)` 是空实现。也就是说 v1.11 / v1.12 里那次「重挂」在真机上
+> **是空操作**，bug ① 当时并没有真被修好；之前看到的「等一会儿/动一下音量就好了」是自愈造成的误判。
+
+**bug ① v1.13 的实测记录（当时判断错了，证据留档 + 下面的更正）**
+
+- 复现姿势固定：投屏在线 → 暂停音乐 → `am force-stop com.netease.sky` → 重新启动 → 进遇境。
+- 这时 `dumpsys media.audio_flinger` 里 remote submix 输出线程的电平是 **−44 ~ −50 dB**
+  （music 播同一时刻是 −13.7 dB），**且光遇自己的音轨还在写帧**
+  （`FrmRdy 4104`、`underruns 0`、`L dB 0 / R dB 0`）—— 即游戏在往混音里送**数字静音**。
+- 采样路径本身没有衰减：混音后 gain 0 dB，`volume_music_remote_submix = 149~150/150`，
+  `STREAM_MUSIC Muted: false`，杀掉 MusicFree 释放焦点后仍然是 −45 dB。
+- 已验证**无效**的抢救手段：`AudioRecord.stop()/startRecording()` 重开采集、
+  `input keyevent 164`（静音环）、`AudioSystem.setParameters("audio_game_sound_mode_switch=off")`、
+  音量 ±1 刷新、灭屏亮屏一轮。四种都没让电平回来。
+- 唯一有效的是**真实换一次音频输出设备**（用户手动「手机 → 电视」）。
+
+> **v1.14 更正（2026-12-11 实测）**：上面那组 −44 ~ −50 dB 的采样，是在游戏**开场公告页**
+> （右侧三角按钮之前，那一页本来就没有声音）测的，属于测错位置。
+> 点进遇境后同一条混音的电平是 **−25 ~ −35 dB**，WiFi 上行约 **300 kbps**，
+> 手机侧的采集和发送都正常 —— 卡住的是**电视那一端的播放器**：暂停之后它停在「没有会话」，
+> 新的音频进来它不放，必须把整条 mirror 会话拆掉重开。
+>
+> v1.14 起改成**闭环触发**：不再「游戏一起来就重连」，而是盯采集电平 ——
+> 游戏在前台、采集在流动、连续 6 秒没有任何信号（RMS < 80）时，
+> 才照用户手动切换的动作重建一次 `onSelectDevice(record, 4)`（本地 → 1.2 秒 → 电视）；
+> 一局最多 3 次、间隔 25 秒，信号回来后自动收手。
+> 2026-12-11 真机复测：MusicFree 暂停 → 冷启动光遇 → 点三角进遇境，模块自动重建后电视出声（用户确认）。
+> 细节见 A.3。
+
+</details>
+**bug ②：游戏声音播十来分钟就断回手机（而且经常两边都没声），必须重新切一次。**
+
+根因在反编译里很明确：`MiPlayAudioService.runDownTimer()` 是一个
+`CountDownTimer(600000ms, 10000ms)`，由 `onTopActiveSessionChange(null)` 触发 ——
+也就是「顶部媒体会话消失（暂停 / 退出）」后开始 10 分钟倒计时，到点
+`MiPlayAudioService$13.onFinish()` → `releasePowerWaste()` → `mClient.unInit(true)`，
+整条投屏被释放。游戏没有 MediaSession，MiLink 一直认为「没在播放」，10 分钟必断。
+
+v1.11 起 hook `runDownTimer()`，全量音频模式下直接 `param.result = null` 跳过；
+日志 `[EPS] down timer suppressed (all-audio mode)`（实测 MiLink 每 5 秒调一次，全部被拦下）。
+
+**v1.14 前的长测（2026-12-11 19:33 ~ 19:59，26 分钟）**：全程只有一个游戏在出声、
+没有任何媒体会话（MusicFree 已退出），投送一次都没断 —— 每 45 秒采样一次，
+`submix=yes` 全程为真，电平 −25 ~ −45 dB，电视音量稳定在 10%。
+也就是说「10 分钟倒计时释放投屏」这条路确实被拦住了。
+
+**还没抓到的**：用户现场还遇到「播一段时间就断回手机、两边都没声」。
+上面这轮长测没有复现，说明如果它还在，走的是另一条路径（不是 `runDownTimer`）。
+再遇到时需要现场日志（`logcat -s VectorLegacyBridge` + `dumpsys media.audio_flinger`）才能定位，
+不先假设它已经好了。
+
+#### A.4 音量统一与 40% 硬上限（v1.12）
+
+- 手机音量键 → 先按手机当前档位四舍五入成百分比（150 档 → 每按一下正好动 1%），
+  再 `CmdSessionControl.setVolume()` 下发给所有已连接电视；超过 40% 截断。
+- 电视遥控器改音量 → `volumeChange()` 里把百分比写回手机媒体音量条，两条永远同一个数。
+- **投屏一建立就把电视音量拉到记住的值（默认 10%，上限 40%）**，
+  防止电视自己恢复上次的 46%（现场真出现过）。
+- 双向同步都带 1.5 秒防回环 + 2.5 秒去重，避免「手机改电视、电视又改手机」来回抖。
+- 日志：`phone volume 12 -> TV 12 (1 device)`、`TV volume 10% -> phone index 15/150`、
+  `TV volume 46% over cap -> forced 40%`。
+
+#### A.5 音量镜像把电视拉到 0 的坑（v1.13 修）
+
+MiLink 每次建立采集都会 `PhoneAudioHelper.setStreamMute(true)` 把手机媒体静音，
+1 秒后再恢复。这个「静音 → 恢复」在 `LocalVolumeChange` 里被当成一次真实的音量变化
+镜像给了电视：日志能抓到 `phone volume 9 -> TV 9`（150 档里 9 ≈ −24 dB），
+紧接着电视又回写 `TV volume 9% -> phone index 13/150`，两边一起往下掉到 6~9%，
+听感就是「电视突然没声、手机也没声，切一次才回来」。v1.13 三道闸：
+
+- **静音守卫**：`MicRecorder.prepare()` / `MiPlayAudioService.startCapture()` 之后
+  3 秒内的音量变化一律不下发（日志 `volume 23 ignored (mute guard)`）。
+- **回声抑制**：`applyPhoneVolumeFromTv()` 里，如果收到的百分比正好是 3 秒内刚下发过的那个值，
+  直接丢弃，避免电视回声把手机音量再拉一遍。
+- **采建立后刷一次音量**：`refreshMediaVolume()` 先 `adjustStreamVolume(±1)` 再写回原值，
+  逼 AudioFlinger/HAL 把新音量推给刚建的 mix（日志 `media volume refreshed at 25/150 (cast start)`）。
+
+实测：建投送后电视稳定在 10%，手机媒体条停在 25/150，中途 `volume 16/23 ignored` 连续命中。
+
+#### A.6 已知限制
+
+完整的两条硬限制（投送卡住重建、电视端延迟）见 A.3 / A.8；
+本节只留一条和音量有关的：
+
+- 电视音量档位和手机不是一一对应（电视按 0~100 收，实际步进看固件），
+  偶尔会出现「按一下没变、再按一下跳 2%」。
+
+#### A.7 重连后电视只有声音、没有封面，会退回时钟屏保
+
+投送会话是在「没有媒体会话」的状态下重建的，电视拿不到 now-playing 信息（曲名、封面、进度），
+所以它按「无音源」处理，画面回到时钟屏保，声音照常走。
+
+对比：放 MusicFree 时电视会整屏显示专辑封面 —— 那是因为它有标准 `MediaSession` 元数据。
+游戏（光遇等）不提供这些元数据，手机侧没有东西可发，APK 层补不出来。
+要改只能在电视端（或 MiLink 的接收端）做，属于这次不碰的范围。
+
+#### A.8 电视端比手机晚 100~300 ms
+
+采集 → 编码 → 局域网 → 电视解码，这是 MiLink 的链路延迟，跟家里 WiFi 质量无关；
+APK 层改不了。想要零延迟只能走 USB / 蓝牙直连，那不在这个方案的范围内。
+
+## 附录 B：超级省电与 root 守护脚本
+
+这一部分讲「超级省电到底怎么切」「为什么自动化必须放在 App 外面」，
+以及卸载自毁、NFC 屏蔽这些偏工程实现的东西。
+章节编号沿用历史版本（第三章「安装」和第十章「编译」已经提到正文，这里不再重复）。
+
+### 一、重要：网上流传的 `EXTREME_POWER_SAVE_MODE_OPEN` 是无效的
 
 实测结论（务必先看，能省你很多时间）：
 
@@ -78,7 +394,7 @@
 
 **真正能切换的是 `com.miui.securitycenter` 里的 `PowerSaverProvider`。**
 
-## 二、真正的调用方式（本 APK 用的就是它）
+### 二、真正的调用方式（本 APK 用的就是它）
 
 反编译 `MIUISecurityCenter.apk` 得到 `PowerSaverProvider.call()` 的分发逻辑：
 
@@ -115,23 +431,9 @@ W SuperPowerSaveManager: switchSuperPower enter super power :
 随后前台会变成 `com.miui.securityadd/com.miui.superpower.SuperPowerLauncherActivity`
 （深色极简省电桌面）。
 
-## 三、安装与使用
+### 四、充电相关自动化：插电即退 / 满 77% 退出
 
-```bash
-# MIUI 默认拦截 adb install，用 root 装（或手动传手机点安装）
-# 文件名以 Release 里的为准：ExtremePowerSaver-v1.14.apk
-adb push ExtremePowerSaver-v1.14.apk /data/local/tmp/eps.apk
-adb shell su -c "pm install -r -t /data/local/tmp/eps.apk"
-```
-
-1. 打开 App → **首次会弹 Magisk 超级用户请求，必须点「允许」**（建议选"永久"）。
-   若误点拒绝，去 Magisk → 超级用户里把「超级省电」改成允许。
-2. 之后每次点开图标，就会自动进入超级省电模式。
-3. 长按图标 → 「命令设置」：可改命令、切换成"退出超级省电"预设、立即测试。
-
-## 四、充电相关自动化：插电即退 / 满 77% 退出
-
-### 4.1 为什么不能像普通 App 那样监听
+#### 4.1 为什么不能像普通 App 那样监听
 
 | 常规做法 | 为什么不行 |
 |---|---|
@@ -141,7 +443,7 @@ adb shell su -c "pm install -r -t /data/local/tmp/eps.apk"
 
 所以做成 **root 守护进程**，和 App 完全解耦。
 
-### 4.2 实现方式
+#### 4.2 实现方式
 
 App 把一个 shell 脚本安装到 Magisk 的 `service.d`：
 
@@ -170,7 +472,7 @@ App 把一个 shell 脚本安装到 Magisk 的 `service.d`：
   且电量严格大于 77%」才退出；前台不是普通 App 时再顺带息屏。详见 4.8 / 4.9。
 - 退出后会 `sleep 12`（规则一）／`sleep 8`（规则二）等 MIUI 切换动画结束，避免紧接着的复查误判。
 
-### 4.3 开销实测（小米 11 / Android 13）
+#### 4.3 开销实测（小米 11 / Android 13）
 
 | 指标 | 实测值 | 说明 |
 |---|---|---|
@@ -185,7 +487,7 @@ App 把一个 shell 脚本安装到 Magisk 的 `service.d`：
 不充电时（也就是超级省电的常态）只读 sysfs，开销比上表还低一个量级。
 插电时内核本身就会唤醒 AP，循环随之恢复，所以"睡眠中插电"不会漏检。
 
-### 4.4 副作用（需要知道）
+#### 4.4 副作用（需要知道）
 
 - 开启后，**充电中电量已超过 77% 时打开 App 不会进入超级省电**，
   会提示「电量 xx%，无需进入」。电量还在 77% 以下时照常进入，并且会一直留在里面，
@@ -194,7 +496,7 @@ App 把一个 shell 脚本安装到 Magisk 的 `service.d`：
   在设置页取消勾选会**删除脚本并杀掉进程**，不留残留。
 - 若想"插着电也用超级省电"，把这个开关关掉即可（规则一、规则二都归它管）。
 
-### 4.5 排障
+#### 4.5 排障
 
 ```bash
 adb shell su -c "cat /data/local/tmp/eps_charge_watch.log"   # 运行日志
@@ -204,7 +506,7 @@ adb shell su -c "grep EPS_SCRIPT_VERSION /data/adb/service.d/eps_charge_watch.sh
 
 设置页里也会直接显示「✅ 守护进程运行中（pid xxxx，脚本 vN）」和最近几行日志。
 
-### 4.6 默认启用与脚本热升级（v1.1 起）
+#### 4.6 默认启用与脚本热升级（v1.1 起）
 
 早期版本有个设计缺陷：`auto_exit_on_charge` 默认 `false`，而 `ensureInstalled()`
 在开关关闭时直接 return。结果是**全新安装的设备上守护脚本压根不会安装**，
@@ -221,7 +523,7 @@ adb shell su -c "grep EPS_SCRIPT_VERSION /data/adb/service.d/eps_charge_watch.sh
 
 排查「插电不退出」时，先看设置页状态行里的脚本版本号：显示 `v3` 以上才是当前逻辑。
 
-### 4.7 日志里的 "daemon terminating" 是什么
+#### 4.7 日志里的 "daemon terminating" 是什么
 
 v3 起终止信号用 `trap ... TERM INT HUP`，只记录**真实被杀**。
 早期版本用的是 `trap ... EXIT`，而 `$(date ...)`、`$(settings get ...)` 这类命令替换
@@ -237,7 +539,7 @@ adb shell su -c 'P=$(cat /data/local/tmp/eps_charge_watch.pid); [ -d /proc/$P ] 
 注意不要用 `ps -A | grep eps_charge` 判断——Android 的 `ps` 只显示 15 字符的 `Name`（`sh`），
 查不到脚本名。
 
-### 4.8 充电中电量超过 77% → 退出超级省电（没在用手机时顺带息屏）（v1.5 起，v1.6 修判定）
+#### 4.8 充电中电量超过 77% → 退出超级省电（没在用手机时顺带息屏）（v1.5 起，v1.6 修判定）
 
 **同时满足**三个条件才动手：正在充电、仍处于超级省电、电量**严格大于** 77%
 （77% 不动，78% 才动）。
@@ -304,7 +606,7 @@ adb shell su -c 'tail -f /data/local/tmp/eps_charge_watch.log'
 如果要验证「不到门槛就不退」，就把门槛调回 77 以上（例如 99），
 同样等 60~90 秒，日志里应当只有 `keep staying`，超级省电状态和屏幕都保持原样。
 
-### 4.9 v1.5 的严重 bug：判定被 dumpsys 的历史文本骗了（v1.6 修复）
+#### 4.9 v1.5 的严重 bug：判定被 dumpsys 的历史文本骗了（v1.6 修复）
 
 **现象**：插着电、电量 80% 左右，正在刷抖音，**屏幕每隔 70 秒被强行黑一次**，
 亮屏后一分钟多又黑，反复不停；黑屏时声音还在播。日志长这样：
@@ -354,9 +656,9 @@ RotationHistory
 迟早会被残留骗到。要判断状态就只取表示当前状态的那一行（`topResumedActivity` /
 `mCurrentFocus`），或者干脆读设置键。
 
-## 五、闲置息屏：7 分 27 秒没碰屏幕就回默认主页并息屏
+### 五、闲置息屏：7 分 27 秒没碰屏幕就回默认主页并息屏
 
-### 5.1 需求边界
+#### 5.1 需求边界
 
 - 只监控**真实触屏**，不看按键、传感器、音量、音频播放
 - 连续 7 分 27 秒（`447` 秒，写在 `Prefs.IDLE_TIMEOUT_SEC`）没有任何触屏 → 先回桌面**默认主页面**（两次 `KEYCODE_HOME`），
@@ -365,7 +667,7 @@ RotationHistory
 - 前提：系统设置里的「自动息屏」时间要大于 7 分 27 秒。否则系统先黑屏，
   本功能只会记一行 `screen already off -> skip`（它不会去点亮已经黑掉的屏幕）
 
-### 5.2 为什么不能做成普通 App 功能
+#### 5.2 为什么不能做成普通 App 功能
 
 Android 没有「上次触摸时间」这种公开 API，几条常见路都走不通：
 
@@ -388,7 +690,7 @@ timeout 447 dd if=/dev/input/event4 bs=24 count=1 of=/dev/null
 而一次轻触只产生 6~12 个事件——写成 `count=64` 会读不满、继续阻塞到超时，
 把「用户正在操作」误判成「没人在用」。这个坑是在真机上撞出来的。
 
-### 5.3 触屏节点怎么定位
+#### 5.3 触屏节点怎么定位
 
 扫 `/proc/bus/input/devices`，按名字匹配 `touch|fts|goodix|synaptics|nt36|gt9|ilitek|himax`，
 **同时必须排除 `uinput-*`**：那是 `input` 命令和自动化脚本注入事件用的虚拟设备，
@@ -401,7 +703,7 @@ timeout 447 dd if=/dev/input/event4 bs=24 count=1 of=/dev/null
 | `fts` | `/dev/input/event4` | 真实触屏（Focus Touch Screen），要监控的就是它 |
 | `uinput-goodix` | `/dev/input/event3` | 虚拟注入设备，必须排除 |
 
-### 5.4 怎么判断「当前在超级省电模式」
+#### 5.4 怎么判断「当前在超级省电模式」
 
 这里踩过一个很隐蔽的坑：`EXTREME_POWER_SAVE_MODE_OPEN` 在小米 11 上**恒为 1**
 （就是第一节说的那个没人监听的废弃键）。拿它判断会把「正常使用中」当成「省电模式」，
@@ -417,7 +719,7 @@ timeout 447 dd if=/dev/input/event4 bs=24 count=1 of=/dev/null
 所以先用轻量的设置键，不命中再查 Activity 栈兜底（后者跨机型更通用，
 但要 fork 一次 `dumpsys`，约 50ms，所以只当兜底）。
 
-### 5.5 开销
+#### 5.5 开销
 
 - **不持 wakelock**：`dumpsys power` 里 `Wake Locks: size=0`，深度休眠不受影响。
   `dd` 阻塞在内核等待队列里，不是轮询，既不产生唤醒也不阻止挂起
@@ -428,7 +730,7 @@ timeout 447 dd if=/dev/input/event4 bs=24 count=1 of=/dev/null
 - 周期越短开销越高（每次超时都要判一次屏）：7 秒验收配置约 0.2% 单核，
   是短周期调试的代价，正式配置不会这样
 
-### 5.6 和充电退出怎么共存
+#### 5.6 和充电退出怎么共存
 
 三个功能共用同一个守护脚本，开关状态由 App 写在：
 
@@ -446,7 +748,7 @@ reset_silent=1
 脚本启动时读一次。任一功能开启就保留脚本，全关才删脚本和进程。
 App 每次启动会比对配置文件与开关状态，不一致就重装纠正（防止手工改过或旧版本残留）。
 
-### 5.7 几个必须知道的实现细节
+#### 5.7 几个必须知道的实现细节
 
 1. **动作要分三步走，不能一口气发完**：v9 是 `input keyevent 3 223` 一次把 HOME 和 SLEEP 发出去，
    两者只隔 30ms——键是发了，但桌面转场还没画完屏幕就黑了。后果是亮屏时看到「卡一下」，
@@ -492,15 +794,15 @@ App 每次启动会比对配置文件与开关状态，不一致就重装纠正�
    v1.5 因此每 70 秒把正在用的屏幕关掉一次（详见 4.9）。
    要判断当前状态就只取 `topResumedActivity` / `mCurrentFocus` 那一行，或者直接读设置键。
 
-## 六、息屏归位主屏：在桌面非首页息屏，7 秒后自己回到主屏
+### 六、息屏归位主屏：在桌面非首页息屏，7 秒后自己回到主屏
 
-### 6.1 需求
+#### 6.1 需求
 
 在桌面、但不在第一页（往左滑过几页、或者正开着文件夹/抽屉）的时候按下电源键息屏，
 7 秒之后桌面自己翻回第一页——**屏幕全程是黑的**，不会亮一下；
 7 秒内又亮屏，就保持原来那一页不动（那说明只是看一眼）。
 
-### 6.2 为什么不能用 HOME 键（三个方向都试过）
+#### 6.2 为什么不能用 HOME 键（三个方向都试过）
 
 | 尝试 | 结果 |
 |---|---|
@@ -523,7 +825,7 @@ isSleeping=true
 顺带发现：`mFocusedApp` **仍然保留着「灭屏前最后拿到焦点的是谁」**，
 正好可以用来判断「息屏前是不是在桌面」。
 
-### 6.3 办法一：让桌面 Activity 重建一次（v1.7 用，v1.8 改成可选）
+#### 6.3 办法一：让桌面 Activity 重建一次（v1.7 用，v1.8 改成可选）
 
 > v1.8 起默认不再走这条路——重建会让亮屏时多出约 0.6 秒空白（见 6.7）。
 > 现在它只是设置页里「跳过过渡空白」取消勾选后的回退方案。
@@ -541,7 +843,7 @@ am start -n com.miui.home/.launcher.Launcher -f 0x10008000   # NEW_TASK | CLEAR_
 > 组件名不写死：动作发生时用 `cmd package resolve-activity --brief -a android.intent.action.MAIN
 > -c android.intent.category.HOME` 问系统要，换桌面也能用。
 
-### 6.4 怎么知道「屏幕黑了」
+#### 6.4 怎么知道「屏幕黑了」
 
 背光节点 `/sys/class/backlight/panel0-backlight/brightness`：`0` = 灭（AOD 也是 0），非 0 = 亮。
 sysfs 不支持 inotify，只能轮询，所以按状态分频：
@@ -555,7 +857,7 @@ sysfs 不支持 inotify，只能轮询，所以按状态分频：
 每次轮询只是一个 shell 内建 `read`，不 fork 进程；倒计时里每 200ms 取一次 `date +%s%3N` 算毫秒。
 所以从按下电源键到页面归位是 **7~8 秒**（含最多 1 秒的发现延迟），不是精确的 7.000 秒。
 
-### 6.5 不会误伤的场景
+#### 6.5 不会误伤的场景
 
 - **前台不是桌面**：息屏瞬间读 `dumpsys window | grep -m1 mFocusedApp`，不是桌面包名就整段跳过。
   刷抖音、看网页时息屏不会把 App 顶掉。
@@ -564,7 +866,7 @@ sysfs 不支持 inotify，只能轮询，所以按状态分频：
   `eps_charge_watch.reset.skip` 时间戳，20 秒内不再重复重建。
 - **7 秒内亮屏**：倒计时每 200ms 查一次背光，一亮就放弃。
 
-### 6.6 怎么验证 / 排障
+#### 6.6 怎么验证 / 排障
 
 ```bash
 adb shell su -c 'tail -f /data/local/tmp/eps_charge_watch.log'
@@ -581,7 +883,7 @@ adb shell su -c 'tail -f /data/local/tmp/eps_charge_watch.log'
 想自己验一次：把桌面滑到第二页 → 按电源键息屏 → 等 10 秒 → 亮屏，应该直接在第一页。
 若想确认「7 秒内亮屏不归位」：滑到第二页 → 息屏 → 3 秒后亮屏，应该还在第二页。
 
-### 6.7 v1.7 的毛病：亮屏有半秒多空白（v1.8 修）
+#### 6.7 v1.7 的毛病：亮屏有半秒多空白（v1.8 修）
 
 v1.7 的重建方式屏幕全程不亮，但**亮屏那一下有过渡**：先一帧纯黑，
 接着只显示壁纸和页面指示点，约 0.6 秒后图标才出来。
@@ -599,7 +901,7 @@ v1.7 的重建方式屏幕全程不亮，但**亮屏那一下有过渡**：先�
 要重新绑一遍工作区，而屏幕黑着时 `ViewRootImpl` 根本不做 traversal，
 这活儿只能拖到亮屏那一刻干。
 
-### 6.8 静默翻页：点亮显示，但把背光按在 0
+#### 6.8 静默翻页：点亮显示，但把背光按在 0
 
 v1.8 换了个思路——**不重建桌面**：
 
@@ -634,15 +936,15 @@ v1.8 换了个思路——**不重建桌面**：
 设置页第四张卡片下面就是这个开关，**默认勾选**；取消勾选回到 v1.7 的重建方式。
 `cfg` 里对应 `reset_silent=1/0`。
 
-## 七、卸载即自毁：为什么「APK 都卸了，回桌面+息屏还会冒出来」
+### 七、卸载即自毁：为什么「APK 都卸了，回桌面+息屏还会冒出来」
 
-### 7.1 现象
+#### 7.1 现象
 
 把 APK 卸掉、Magisk 里也看不到任何模块了，过一会儿手机还是会自己回主屏、自己息屏。
 第一反应通常是「是不是 Vector / Xposed 里还留着模块」——**不是**。本 App 从头到尾
 没有 Xposed 代码，所有自动化都在一个 shell 脚本里。
 
-### 7.2 根因：脚本根本不在 APK 里
+#### 7.2 根因：脚本根本不在 APK 里
 
 ```
 /data/adb/service.d/eps_charge_watch.sh     ← 真正的功能在这里
@@ -660,7 +962,7 @@ v19 起加了两道闸：
 | 脚本启动时（开机 / App 拉起） | 第一件事就是 `app_installed \|\| self_destruct`，没装就直接退出并删自己 |
 | 运行期间 | 主循环每 60 秒查一次，连续两次判定「已卸载」就自毁 |
 
-### 7.3 坑一：第一版判据用 `/data/data`，永远是「装着」
+#### 7.3 坑一：第一版判据用 `/data/data`，永远是「装着」
 
 最直观的写法是「看 `/data/data/<pkg>` 还在不在」。实测**永远为真**：
 
@@ -689,7 +991,7 @@ mnt:[4026533494]
 于是「`/data/data/<pkg>` 存在」这个判据在守护进程眼里**永远为真**，
 自毁逻辑一次都没触发过。
 
-### 7.4 坑二：第二版改用 `pm list packages` 兜底，还是失败
+#### 7.4 坑二：第二版改用 `pm list packages` 兜底，还是失败
 
 `/data/app` 里的 APK 目录是对的判据——它不受 bind mount 影响，卸载后两个 namespace
 里都消失。问题是当时的兜底分支写错了：
@@ -719,7 +1021,7 @@ shell $ echo $?
 排查这一步的关键是别只看文件、要看**行为**：手动删掉 NFC 标记文件后 60 秒内它被重建，
 日志有 `nfc swipe page blocked`——说明循环活着、动作也在执行，**只有判据那一步是错的**。
 
-### 7.5 坑三：自毁跑了，进程却还在
+#### 7.5 坑三：自毁跑了，进程却还在
 
 第三版把判据改对之后，`service.d` 里的脚本没了、pid 文件没了、cfg 也没了，
 `ls` 一看「全清干净了」。但 `ps` 里还有三个进程：
@@ -739,7 +1041,7 @@ shell $ echo $?
 结果就是**最坏的一种「假成功」**：文件层面的证据全都对，功能却照旧生效
 （idle 到点照样回桌面 + 息屏），直到重启才停。这恰好就是用户抱怨的那个现象。
 
-### 7.6 现在的判据与结构
+#### 7.6 现在的判据与结构
 
 判据换成了 `pm path`，未安装时它**退出码 1、无输出**，能和「命令异常」区分开；
 再加一道「pm 是否就绪」的探针，开机早期查不到东西就先当作装着：
@@ -770,7 +1072,7 @@ app_installed() {
 这样 `self_destruct` 一定跑在**主 shell** 里：`$$` 是对的、两个子进程 pid 都在手里、
 `exit 0` 退的是真正的主进程。少了一个常驻子进程，稳态开销也更低。
 
-### 7.7 自毁都清理什么
+#### 7.7 自毁都清理什么
 
 ```sh
 self_destruct() {
@@ -796,7 +1098,7 @@ idle 子壳常年卡在 `timeout 447 dd` 上，只杀壳会留下一个孤儿 `d
 顺序也不能换：**先恢复系统状态，再删状态文件，最后删脚本**。
 反过来的话标记文件一没，就不知道那个组件是不是自己关的了（8.5）。
 
-### 7.8 怎么验证
+#### 7.8 怎么验证
 
 ```bash
 # 装好 App、确认守护进程在跑
@@ -834,9 +1136,9 @@ adb shell su -c 'ps -A -o PID,ARGS | grep eps_charge_watch'   # 空
 > adb shell su -c 'magisk --sqlite "INSERT OR REPLACE INTO policies (uid,policy,until,logging,notification) VALUES (<新UID>,2,0,1,1)"'
 > ```
 
-## 八、屏蔽 NFC 刷卡弹窗（彩蛋）
+### 八、屏蔽 NFC 刷卡弹窗（彩蛋）
 
-### 8.1 需求
+#### 8.1 需求
 
 刷小区门禁的时候，MIUI 会整页弹出一个「请靠近读卡器」的界面
 （`com.miui.tsmclient`，小米智能卡）。它不是浮层，是一个**全屏 Activity**：
@@ -845,7 +1147,7 @@ adb shell su -c 'ps -A -o PID,ARGS | grep eps_charge_watch'   # 空
 
 要的效果：**界面不弹，卡照样能刷**。
 
-### 8.2 弹的是哪个组件
+#### 8.2 弹的是哪个组件
 
 ```bash
 adb shell dumpsys activity activities | grep -i tsmclient
@@ -859,7 +1161,7 @@ com.miui.tsmclient/com.miui.tsmclient.ui.quick.DoubleClickActivity
 名字里带 `DoubleClick`——它本来是「双击电源键唤起刷卡」的入口，
 MIUI 在检测到 NFC 场（读卡器）时也会主动把它拉起来，于是就变成了每次碰门禁都弹。
 
-### 8.3 `pm disable-user` 为什么不顶用
+#### 8.3 `pm disable-user` 为什么不顶用
 
 这是本节最值得记的一条，我第一次就是被它骗了：
 
@@ -878,7 +1180,7 @@ MIUI 在检测到 NFC 场（读卡器）时也会主动把它拉起来，于是�
 pm disable --user 0 com.miui.tsmclient/com.miui.tsmclient.ui.quick.DoubleClickActivity
 ```
 
-### 8.4 为什么刷卡不受影响
+#### 8.4 为什么刷卡不受影响
 
 `DoubleClickActivity` 只是「把界面调起来」的那一层。真正的卡模拟在这条链上：
 
@@ -895,7 +1197,7 @@ NFC 控制器 → com.android.nfc → SE（安全芯片）/ eSE → com.miui.tsm
 > 只动了这一个 Activity，NFC 服务、SE 服务、`com.miui.tsmclient` 的其他组件一个都没碰。
 > 装好后建议你自己刷一次门禁确认——毕竟这项功能的价值就在于「刷卡不能坏」。
 
-### 8.5 只恢复自己关掉的东西
+#### 8.5 只恢复自己关掉的东西
 
 组件禁用是**系统级持久状态**，App 卸载、脚本删掉都不会自动还原。
 所以绝对不能「只要开关关了就去 `pm enable`」——万一用户是自己手动禁用的，
@@ -930,7 +1232,7 @@ apply_nfc_block() {
 adb shell su -c 'pm enable --user 0 com.miui.tsmclient/com.miui.tsmclient.ui.quick.DoubleClickActivity'
 ```
 
-### 8.6 开关与验证
+#### 8.6 开关与验证
 
 设置页**最下面第五张卡片**（标着「彩蛋」），默认勾选，cfg 里是 `nfc_block=1/0`。
 
@@ -954,422 +1256,46 @@ nfc swipe page blocked (com.miui.tsmclient/com.miui.tsmclient.ui.quick.DoubleCli
 nfc swipe page restored
 ```
 
-## 九、投屏音频：全量音频跟电视走 + 音量键接管 + 40% 硬上限（v1.10 ~ v1.12）
+## 附录 C：调试命令速查
 
-### 9.1 需求
-
-- 投屏到小米电视（小米妙享 / MiLink）后，手机上的**所有**声音都要从电视出：
-  音乐（MusicFree）、抖音、游戏（光遇）里的音乐和音效、系统提示音，
-  而不是只有带 MediaSession 的播放器。
-- 音量键直接控制**电视音量**，手机上那条音量条和电视是同一个值 ——
-  不再「两个通道各调各的」。
-- 电视音量**任何情况下不超过 40%**，常态 10% 左右（不吵邻居）。
-
-### 9.2 为什么默认只有「媒体」会过去
-
-MiLink 的 `MiuiAudioPlaybackRecorder.createRecorder()` 只给 `USAGE_MEDIA` 加了一条
-`AudioMixingRule`，再加当时那一个播放器 UID 的 `addMixRule`。所以换一个 App
-（尤其游戏，`USAGE_GAME`）就不在规则里；暂停再播、切歌，UID 集合也可能对不上。
-
-v1.10 起在 `AudioMixingRule.Builder.addRule/addMixRule` 与
-`MiuiRecorder.createAudioRecord/updateUid` 两处入口把 UID 数组换成「全部已安装 + 系统 UID」，
-并把 usage 规则补到 MEDIA / GAME / UNKNOWN，这就是设置页里的「全量音频」。
-
-### 9.3 两个致命 bug（v1.11 ~ v1.14 追踪）
-
-**bug ①：暂停音乐后开游戏，电视和手机都没声，手动切一次「手机 → 电视」才恢复。**
-
-现场证据：游戏的 AAudio 音轨确实被路由进了 remote submix（`deviceId` 是混音设备），
-但整条混音输出只有 −45 ~ −50 dB；手动切换一次输出后立刻恢复。
-
-- v1.11：加 `EPS-AudioWatchdog` 守护线程，每 1.5 秒轮询
-  `AudioManager.getActivePlaybackConfigurations()`，一出现新的 MEDIA / GAME / UNKNOWN
-  播放器就调 `ICaptureCallBack.startCapture(uids, 48000, CHANNEL_IN_STEREO, PCM_16BIT)`，
-  等价于手动切换时那次 `detachMixes + attachMixes` 的「重挂」。
-- v1.12：重挂失败（录制器刚建好时 MiLink 内部集合还没初始化，会抛 NPE）自动隔 900ms 重试一次；
-  实测日志 `kick capture done (743 uids, try 1)`。
-- 重挂之后新播放器的音轨会重新挂进 submix，绕开「电视那头播放器还停在暂停状态」这一层。
-
-> **更正（v1.13 反编译 + 实测）**：ROM 框架里的 `miui.media.MiuiAudioPlaybackRecorder`
-> `createRecorder(III[II)` 与 `updateUid(int[], AudioRecord)` **都直接 `throw new UnsupportedOperationException`**，
-> `MicRecorder$1.startCapture([IIII)` 只把参数存进字段（`mUidList/mSampleRate/mChannelConfig/mFormat`），
-> `MicRecorder$1.stopCapture([I)` 是空实现。也就是说 v1.11 / v1.12 里那次「重挂」在真机上
-> **是空操作**，bug ① 当时并没有真被修好；之前看到的「等一会儿/动一下音量就好了」是自愈造成的误判。
-
-**bug ① v1.13 的实测记录（当时判断错了，证据留档 + 下面的更正）**
-
-- 复现姿势固定：投屏在线 → 暂停音乐 → `am force-stop com.netease.sky` → 重新启动 → 进遇境。
-- 这时 `dumpsys media.audio_flinger` 里 remote submix 输出线程的电平是 **−44 ~ −50 dB**
-  （music 播同一时刻是 −13.7 dB），**且光遇自己的音轨还在写帧**
-  （`FrmRdy 4104`、`underruns 0`、`L dB 0 / R dB 0`）—— 即游戏在往混音里送**数字静音**。
-- 采样路径本身没有衰减：混音后 gain 0 dB，`volume_music_remote_submix = 149~150/150`，
-  `STREAM_MUSIC Muted: false`，杀掉 MusicFree 释放焦点后仍然是 −45 dB。
-- 已验证**无效**的抢救手段：`AudioRecord.stop()/startRecording()` 重开采集、
-  `input keyevent 164`（静音环）、`AudioSystem.setParameters("audio_game_sound_mode_switch=off")`、
-  音量 ±1 刷新、灭屏亮屏一轮。四种都没让电平回来。
-- 唯一有效的是**真实换一次音频输出设备**（用户手动「手机 → 电视」）。
-
-> **v1.14 更正（2026-12-11 实测）**：上面那组 −44 ~ −50 dB 的采样，是在游戏**开场公告页**
-> （右侧三角按钮之前，那一页本来就没有声音）测的，属于测错位置。
-> 点进遇境后同一条混音的电平是 **−25 ~ −35 dB**，WiFi 上行约 **300 kbps**，
-> 手机侧的采集和发送都正常 —— 卡住的是**电视那一端的播放器**：暂停之后它停在「没有会话」，
-> 新的音频进来它不放，必须把整条 mirror 会话拆掉重开。
->
-> v1.14 起改成**闭环触发**：不再「游戏一起来就重连」，而是盯采集电平 ——
-> 游戏在前台、采集在流动、连续 6 秒没有任何信号（RMS < 80）时，
-> 才照用户手动切换的动作重建一次 `onSelectDevice(record, 4)`（本地 → 1.2 秒 → 电视）；
-> 一局最多 3 次、间隔 25 秒，信号回来后自动收手。
-> 2026-12-11 真机复测：MusicFree 暂停 → 冷启动光遇 → 点三角进遇境，模块自动重建后电视出声（用户确认）。
-> 细节见第十四章的 14.1。
-
-**bug ②：游戏声音播十来分钟就断回手机（而且经常两边都没声），必须重新切一次。**
-
-根因在反编译里很明确：`MiPlayAudioService.runDownTimer()` 是一个
-`CountDownTimer(600000ms, 10000ms)`，由 `onTopActiveSessionChange(null)` 触发 ——
-也就是「顶部媒体会话消失（暂停 / 退出）」后开始 10 分钟倒计时，到点
-`MiPlayAudioService$13.onFinish()` → `releasePowerWaste()` → `mClient.unInit(true)`，
-整条投屏被释放。游戏没有 MediaSession，MiLink 一直认为「没在播放」，10 分钟必断。
-
-v1.11 起 hook `runDownTimer()`，全量音频模式下直接 `param.result = null` 跳过；
-日志 `[EPS] down timer suppressed (all-audio mode)`（实测 MiLink 每 5 秒调一次，全部被拦下）。
-
-**v1.14 前的长测（2026-12-11 19:33 ~ 19:59，26 分钟）**：全程只有一个游戏在出声、
-没有任何媒体会话（MusicFree 已退出），投送一次都没断 —— 每 45 秒采样一次，
-`submix=yes` 全程为真，电平 −25 ~ −45 dB，电视音量稳定在 10%。
-也就是说「10 分钟倒计时释放投屏」这条路确实被拦住了。
-
-**还没抓到的**：用户现场还遇到「播一段时间就断回手机、两边都没声」。
-上面这轮长测没有复现，说明如果它还在，走的是另一条路径（不是 `runDownTimer`）。
-再遇到时需要现场日志（`logcat -s VectorLegacyBridge` + `dumpsys media.audio_flinger`）才能定位，
-不先假设它已经好了。
-
-### 9.4 音量统一与 40% 硬上限（v1.12）
-
-- 手机音量键 → 先按手机当前档位四舍五入成百分比（150 档 → 每按一下正好动 1%），
-  再 `CmdSessionControl.setVolume()` 下发给所有已连接电视；超过 40% 截断。
-- 电视遥控器改音量 → `volumeChange()` 里把百分比写回手机媒体音量条，两条永远同一个数。
-- **投屏一建立就把电视音量拉到记住的值（默认 10%，上限 40%）**，
-  防止电视自己恢复上次的 46%（现场真出现过）。
-- 双向同步都带 1.5 秒防回环 + 2.5 秒去重，避免「手机改电视、电视又改手机」来回抖。
-- 日志：`phone volume 12 -> TV 12 (1 device)`、`TV volume 10% -> phone index 15/150`、
-  `TV volume 46% over cap -> forced 40%`。
-
-### 9.5 音量镜像把电视拉到 0 的坑（v1.13 修）
-
-MiLink 每次建立采集都会 `PhoneAudioHelper.setStreamMute(true)` 把手机媒体静音，
-1 秒后再恢复。这个「静音 → 恢复」在 `LocalVolumeChange` 里被当成一次真实的音量变化
-镜像给了电视：日志能抓到 `phone volume 9 -> TV 9`（150 档里 9 ≈ −24 dB），
-紧接着电视又回写 `TV volume 9% -> phone index 13/150`，两边一起往下掉到 6~9%，
-听感就是「电视突然没声、手机也没声，切一次才回来」。v1.13 三道闸：
-
-- **静音守卫**：`MicRecorder.prepare()` / `MiPlayAudioService.startCapture()` 之后
-  3 秒内的音量变化一律不下发（日志 `volume 23 ignored (mute guard)`）。
-- **回声抑制**：`applyPhoneVolumeFromTv()` 里，如果收到的百分比正好是 3 秒内刚下发过的那个值，
-  直接丢弃，避免电视回声把手机音量再拉一遍。
-- **采建立后刷一次音量**：`refreshMediaVolume()` 先 `adjustStreamVolume(±1)` 再写回原值，
-  逼 AudioFlinger/HAL 把新音量推给刚建的 mix（日志 `media volume refreshed at 25/150 (cast start)`）。
-
-实测：建投送后电视稳定在 10%，手机媒体条停在 25/150，中途 `volume 16/23 ignored` 连续命中。
-
-### 9.6 已知限制
-
-完整的两条硬限制（光遇冷启动静音、电视端延迟）单独放在[第十四章](#十四已知局限没修好的就写没修好)，
-本节只留一条和音量有关的：
-
-- 电视音量档位和手机不是一一对应（电视按 0~100 收，实际步进看固件），
-  偶尔会出现「按一下没变、再按一下跳 2%」。
-
-
-## 十、编译
-
-需要 JDK 17 + Android SDK（platform 34）。仓库自带 Gradle Wrapper（8.7）。
+投屏音频（MiLink）相关的现场排查，按顺序看这几条就够：
 
 ```bash
-# local.properties 里写你自己的 SDK 路径（该文件已被 .gitignore 排除）
-echo "sdk.dir=/path/to/Android/sdk" > local.properties
+# 1) 投送通道在不在：看有没有 remote submix 输出
+adb shell dumpsys media.audio_flinger | grep -c AUDIO_DEVICE_OUT_REMOTE_SUBMIX
 
-# Windows 下设置 JAVA_HOME 后
-./gradlew assembleDebug
-# 产物：app/build/outputs/apk/debug/app-debug.apk
+# 2) 混音里到底有没有声音：Signal power history 一栏，-45 dB 附近≈没声，-25 dB 以上≈有声
+adb shell dumpsys media.audio_flinger > /sdcard/fl.txt
+#   抓 txt 后搜 "Signal power history"，看最近的 dB 值
+
+# 3) 谁在出声：活跃音轨 + UID
+adb shell dumpsys media.audio_flinger | grep -E "Tracks of which|com\.|fun\.upup|com\.netease"
+
+# 4) 模块自己的日志（Vector 模块 tag）
+adb shell logcat -d -s VectorLegacyBridge | grep "\[EPS\]" | tail -30
+
+# 5) 手动触发一次投送重建（不用去通知栏点切换）
+adb shell settings put global eps_cast_rebridge 1
+
+# 6) 改过模块后必须让 MiLink 重新加载钩子，否则还是旧逻辑
+adb shell su -c "am force-stop com.milink.service"
+
+# 7) 电视音量：当前记录值 / 上限 40
+adb shell settings get global eps_tv_volume
 ```
 
-> 从 GitHub 克隆后如果提示 `./gradlew: Permission denied`，先执行
-> `chmod +x gradlew` —— 通过网页或 API 上传的文件不携带可执行位。
+省电与脚本相关的排查：
 
-本机实测可用环境：JDK 17 + Android SDK platform-34（build-tools 34.0.0），
-Gradle 由仓库自带的 Wrapper 8.7 提供，不需要单独安装。
+```bash
+adb logcat -s EPS:*                                   # App 侧
+adb shell su -c "tail -f /data/local/tmp/eps_charge_watch.log"   # 守护脚本侧
+adb shell su -c "ps -A | grep eps_charge"             # 守护进程在不在
+adb shell settings get system POWER_SAVE_MODE_OPEN    # 只作参考，别拿它当开关
+```
 
-## 十一、代码结构
-
-| 文件 | 作用 |
-|---|---|
-| `MainActivity.kt` | 打开即执行，检查 root → 执行命令 → 结果提示 → 退出；含"充电中电量已过 77% 就不进入"守卫 |
-| `RootShell.kt` | su 探测与 `su -c` 执行封装（多路径探测 + 超时 + 被中断容错） |
-| `ChargeWatch.kt` | 充电守护进程的安装/启停/状态查询（写 service.d、拉起、校验 pid 身份、脚本版本比对） |
-| `SettingsActivity.kt` | 命令编辑、预设（进入/退出）、立即测试、四个自动化开关与守护状态 |
-| `Prefs.kt` | 命令与开关的本地存储 |
-| `assets/eps_charge_watch.sh` | 守护脚本本体（开机自启 + 脱壳 + sysfs 轮询 + 调 provider 退出 + 满 77% 退出 + 闲置息屏 + 息屏归位 + 屏蔽 NFC 刷卡页 + 卸载自毁；v15 起省电判定只看前台，v16 起增加归位监视，v17 起归位默认走静默翻页，v19 起增加 NFC 屏蔽与自毁） |
-
-## 十二、已知问题与注意事项
-
-- **首次运行必须在 Magisk 弹窗点「允许」**，否则 `su -c id` 返回 `Permission denied`，
-  App 会提示"未获得 root 权限"。可通过 logcat 过滤 `EPS` 标签排查。
-- 进入超级省电后，本 App 自身会被系统限制（这正是省电的目的），属正常现象。
-- 若某次打开没反应，先看：
-  ```bash
-  adb logcat -s EPS:*
-  adb shell settings get system POWER_SAVE_MODE_OPEN
-  ```
-- **不要用 `BatteryManager.isCharging()` 判断"是否插电"**：实测这台机器插着 USB 时
-  `dumpsys battery` 显示 `USB powered: true / status: 2`，但 `isCharging()` 返回 `false`。
-  要判断"插没插电源"，用 `ACTION_BATTERY_CHANGED` 的 `EXTRA_PLUGGED != 0`，
-  它和内核 sysfs 的 `online` 同源，也和守护脚本的口径一致。
-- 本 App 只下发切换命令，不联网、不上传数据；充电守护进程也不产生网络请求。
-- **卸载重装后要重新授权 root**：新装的 APK 会拿到新的 UID，Magisk 里旧的授权记录失效，
-  表现为开关点了没反应、日志里是 `writeConfig => Permission denied`。见 7.6。
-- **卸载不会自动还原 NFC 组件**：正常路径下脚本会自己还原（8.5），但如果卸载前
-  手动清过 `/data/local/tmp`，标记文件丢了就不知道该不该还原，需要手动
-  `pm enable`，命令见 8.5。
-- 换 MIUI / HyperOS 版本后，若 `content call` 报 `IllegalArgumentException` 或无效，
-  说明 provider 的 method 或 key 变了，需要重新反编译确认。
-
-## 十三、更新日志
-
-### v1.14（当前版本，`versionCode 15`）
-
-- **修「暂停音乐后开游戏电视不出声」**：不再折腾采集侧，改成重建整条投送会话 ——
-  游戏（`USAGE_GAME`）起来时自动调 MiLink 新投送栈的
-  `DeviceManager.onSelectDevice(record, 4)`：先选本地（拆 mirror）→ 1.2 秒 → 选电视（重建 mirror）。
-  日志 `rebridge start/-> local ret=0/-> remote ret=0`，投送 2 秒左右恢复
-- **更正上一版对 bug ① 的错判**：之前测到的 −45 dB 是游戏开场公告页（本来没声音），
-  点进遇境后混音电平是 −25 ~ −35 dB，手机侧一直是好的，卡住的是电视端播放器
-- **`runDownTimer` 拦截的长测补上**：26 分钟纯游戏投送、无媒体会话，投送一次没断
-- 新增调试键：`settings put global eps_cast_rebridge 1` 手动触发一次重连；
-  `settings put global eps_game_rebridge 0` 可回退成旧的重开采集
-- 已知未解决：电视端 100~300 ms 延迟、重连后电视只放声音不显示封面（见第十四章）
-
-### v1.13（`versionCode 15`）
-
-- **修「电视音量被拉到 6~9%、两边一起没声」**：MiLink 每次建采集都会静音再恢复手机媒体，
-  这个抖动被当成真实音量变化镜像给了电视。v1.13 加静音守卫（3 秒内不下发）、
-  电视回声抑制（3 秒内同值丢弃）、采建立后刷新一次媒体音量，
-  日志 `volume 23 ignored (mute guard)` / `media volume refreshed at 25/150 (cast start)`
-- **重开采集不再动编码器**：`repairAudio()` 只对 `mMic`（REMOTE_SUBMIX 的 AudioRecord）
-  做 `stop()` → 220ms → `startRecording()`，并下发 `audio_game_sound_mode_switch=off`；
-  第一版用 `MicRecorder.pause()/resume()` 会把 `com.milink.service:audio` 直接打崩
-  （`MediaCodec` `0xfffffff3`），已弃用
-- **游戏冷启动自动重挂**：看门狗发现新的 `USAGE_GAME` UID 时延迟 3 秒触发一次 `repairAudio`，
-  同一 UID 15 秒内不重复；调试键 `settings put global eps_audio_repair 1`
-- **更正文档里的错误结论**：v1.11/v1.12 的「重挂」在真机上是空操作（框架类直接抛
-  `UnsupportedOperationException`），bug ① 并未修好；v1.13 把实测数据和已排除项写进 9.3
-- 已知未解决：光遇在投屏在线时冷启动会自己送静音，需真实切一次输出设备（见 9.3）
-
-### v1.12（`versionCode 13`）
-
-- **修「电视音量会自己涨到 46%」**：投屏一建立就把电视音量拉到记住的值
-  （默认 10%，硬上限 40%），日志 `cast start -> TV volume 10% (1 device)`
-- **40% 硬上限双向生效**：电视遥控器把音量调超 40% 时，立刻下发 40% 压回去并记住，
-  日志 `TV volume 46% over cap -> forced 40%`
-- **音量键每按一下都动 1%**：MiLink 回传的百分比是截断的（150 档下按一格常常还是同一个整数），
-  改成按手机当前档位四舍五入后再下发
-- 双向同步的防回环窗口 900ms → 1.5 秒，并加 2.5 秒同值去重，杜绝「手机改电视、电视又改手机」来回跳
-- 重挂混音失败自动重试一次（录制器刚建好时 MiLink 内部集合未初始化会抛 NPE）：
-  `kick capture done (743 uids, try 1)`
-- 新增第九章「投屏音频」，把两条链路的原理、现场证据、限制写清楚
-
-### v1.11（`versionCode 12`）
-
-- **修「游戏播十来分钟就断回手机」**（bug ②）：hook `MiPlayAudioService.runDownTimer()`，
-  全量音频模式下跳过那个 10 分钟 `CountDownTimer`，日志 `down timer suppressed (all-audio mode)`
-- **修「暂停音乐后开游戏没声」**（bug ①）：加 `EPS-AudioWatchdog` 守护线程，
-  每 1.5 秒查一次活跃播放器，出现新的 MEDIA / GAME / UNKNOWN 播放器就重新
-  `detachMixes + attachMixes`，等价于手动切一次「手机 → 电视」
-- 音量键接管范围从「有媒体会话时」扩到「整场投屏期间」：
-  `MicRecorder.prepare()` 置真、`release()` 置假
-- 电视机端 `volumeChange()` 回写手机媒体音量，音量条和电视同值
-
-### v1.10（`versionCode 11`）
-
-- **飞行模式只断 SIM**：WiFi / 蓝牙保持连接，投屏不断（`eps_flight_keep_radios=1`）
-- **全量音频投送**：`AudioMixingRule` 的 usage 规则补到 MEDIA / GAME / UNKNOWN，
-  并把 UID 数组换成「全部已安装 + 系统 UID」，游戏、抖音、提示音都跟电视走
-- 音量键 → 电视音量（`LocalVolumeChange` → `CmdSessionControl.setVolume`）
-- 设置页新增「投屏音频」一整组开关（全量音频 / 保留原 usage / 跳过 UID / 额外 usage）
-
-### v1.9（`versionCode 10` / 脚本 v20）
-
-- **新增彩蛋：屏蔽 NFC 刷卡弹窗**（第八章）。刷门禁时 MIUI 会整页弹出
-  `com.miui.tsmclient/.ui.quick.DoubleClickActivity`（「请靠近读卡器」），
-  正在用别的 App 会被顶走、刷完还得手动切回来。现在直接把这个 Activity 禁用：
-  **界面不再弹，卡模拟照常**（卡模拟走 SE，不经过这个界面层）
-- 踩到的坑：对系统 App `pm disable-user --user 0` 会被降级成 `default`（无效，界面照弹），
-  必须用 `pm disable --user 0` 才是 `disabled`（`am start` 报 `Error type 3 ... does not exist`）
-- 只恢复自己关的：靠标记文件 `/data/local/tmp/eps_charge_watch.nfc` 记账，
-  开关关掉 / 卸载时才 `pm enable`，不会覆盖用户自己的设置；主循环每 60 秒复查一次，
-  防 MIUI OTA 把组件状态重置回启用
-- 设置页**最下面第五张卡片**（带「彩蛋」标签），默认勾选；cfg 新增 `nfc_block=1/0`
-- **修「卸载了功能还在」**（第七章）：功能实际跑在 `/data/adb/service.d/eps_charge_watch.sh`，
-  Magisk 每次开机照跑，跟 APK 在不在无关——所以卸了 App 依然会回主屏 + 息屏
-- 判据前后踩了三个坑（7.3~7.5）：① 用 `/data/data/<pkg>` 判断，守护进程继承了 App 的
-  mount namespace，那里 App 目录是 bind mount，**卸载后依然存在**，判据永远为真；
-  ② 改用 `/data/app` + `pm list packages` 兜底，但 `pm list packages <pkg>` 未安装时
-  **输出为空、退出码仍是 0**，被兜底当成「命令异常」又判成装着（真机跑了 144 秒没动）；
-  ③ 检查写在 `reaper &` 子 shell 里，`$$` 和 `IDLE_PID`/`RESET_PID` 全不对，
-  文件删干净了但**三个进程还在跑**，功能照旧
-- 现在的判据：`/data/app/*/<pkg>-*` → `pm path com.android.shell`（pm 就绪探针）→
-  `pm path <pkg>`（未安装时退出码 1 且无输出）；任何一步含糊都保守当作「装着」
-- 结构上**删掉 `reaper` 子进程**，检查改成 `housekeeping()` 由主 shell 调用
-  （充电循环每 30 轮≈60 秒一次；没开充电循环时主进程每 60 秒一次），
-  这样 `exit` 退的是真正的主进程，子进程 pid 也在手里。稳态少一个常驻进程
-- 自毁顺序：先还原系统状态（NFC / 背光 hold 文件）→ `kill_pid_tree` 杀 idle/reset
-  连它们的子进程 → 删状态文件 → 删脚本 → 退出；带 5 秒二次确认，
-  避免卸载/重装间隙误触发。真机实测卸载后 **59 秒**归零（脚本 / 标记 / 进程全无）
-- 脚本 v18 → v20，打开 App 自动覆盖安装，不需要卸载
-
-### v1.8（`versionCode 9` / 脚本 v17）
-
-- **归位不再有亮屏空白**（6.7 / 6.8）：v1.7 用 `CLEAR_TASK` 重建桌面，屏幕确实不亮，
-  但亮屏那一下要重新绑一遍工作区——实测 175ms 还是黑屏、约 400ms 只显示壁纸、
-  707ms 才画全。连续重建两次帧时间完全一样，说明瓶颈是「黑屏时不做 traversal」，
-  不是缓存没热
-- 新做法**静默翻页**：不重建桌面，在息屏期间把背光一路写 0、点亮显示拿到焦点，
-  按两次 HOME 让桌面自己滑回第一页，再立刻息屏。桌面进程一直活着，
-  亮屏第一帧就是完整主屏（实测 135ms 抓到的已是第一页）
-- 背光压制用「不 sleep、不 fork」的忙等循环：唤醒瞬间系统会按亮度设置写一次目标亮度，
-  夹一次 fork 就会多漏一帧（实测漏 16ms）
-- 三个安全兜底：屏幕真黑了**不写回旧亮度**（否则监视器把黑屏误判成亮屏，功能静默失效）；
-  SLEEP 被吞立刻还原亮度；忙等循环带计数上限 + 停进程先删 `hold` 文件，
-  watcher 被 `kill -9` 也不会把屏幕按黑
-- 设置页第四张卡片下新增子开关「跳过过渡空白（亮屏直接是完整主屏）」，**默认勾选**；
-  cfg 新增 `reset_silent=1/0`，取消勾选回到重建方式
-- **修首次安装不生效**：Magisk 授权弹窗是第一次 `su` 触发的，用户点「允许」往往要几秒，
-  旧代码只问一次就判失败——脚本没装、守护进程没起，必须再打开一次 App 才生效
-  （另一台同型号机器上就是这么表现的）。现在会等授权（最多约 30 秒）并给出界面提示，
-  `ensureInstalled()` 装完还会复查一次、没起来就重试
-- 脚本 v16 → v17，打开 App 自动覆盖安装，不需要卸载
-
-### v1.7（`versionCode 8` / 脚本 v16）
-
-- **新增「息屏归位主屏」**（第六章）：在桌面但不在第一页时息屏，7 秒后桌面自己翻回主页面，
-  **全程不点亮屏幕**；7 秒内重新亮屏则保持原样
-- 关键结论：息屏状态下 `mCurrentFocus=null`、`FocusedWindows: <none>`、桌面任务 `isSleeping=true`，
-  注入的 HOME 键会被 InputDispatcher 直接丢弃——所以「黑屏按 HOME」这条路根本走不通
-  （实测连「唤醒 0.25 秒后补一发 HOME」也失败，且亮屏窗口有 490ms，夜里能看见闪）
-- 改用 `am start -f 0x10008000`（NEW_TASK | CLEAR_TASK）让桌面 Activity 重建：
-  桌面声明了 `stateNotNeeded`，重建后落回默认页，进程 pid 不变、小组件不丢、不闪白
-- 判断「息屏前在不在桌面」用 `mFocusedApp`（息屏后 `topResumedActivity` 立刻变空，只有它还留着）；
-  前台是普通 App 或超级省电桌面时整段跳过
-- 背光节点轮询分频：亮屏 1 秒 / 息屏 4 秒 / 倒计时 200 毫秒，每次只是一个内建 `read`，不 fork
-- 新增 cfg 键 `reset_home=` / `reset_delay=`，设置页新增第四张卡片与勾选框
-- 子进程清理从「只记 idle」改成通用的 `kill_stale_child`，`ChargeWatch.stop()` 现在同时强杀
-  idle 和 reset 两个子进程（否则息屏归位子进程可能正卡在 7 秒倒计时里，停不干净）
-- 文档新增第六章（需求 / 三次失败尝试 / 原理 / 开销 / 日志样例），配图增加到 3 张
-- 另：系统「自动锁屏」需大于 447 秒（建议 10 分钟），否则闲置息屏永远等不到触发
-
-### v1.6（`versionCode 7` / 脚本 v15）
-
-- **修一个会反复黑屏的严重 bug**（4.9）：`in_super_power()` 的兜底用
-  `dumpsys activity activities | grep -q com.miui.superpower`，而 dump 里的
-  `RotationHistory` 小节会长期保留「曾经打开过的 Activity」文本。
-  只要在 App 里进过一次超级省电，这个判断就**永久为真**，
-  规则二每 70 秒误触发一次「退出 + 息屏」——正在刷抖音也会被黑屏（实测连续 34 次，
-  其中 16 次真的把亮着的屏幕关掉）。现在兜底只看 `topResumedActivity` 那一行
-- 息屏前多一道保险：前台是普通 App（抖音/浏览器）时只记
-  `user is in an app -> keep screen on`，不再补发 SLEEP
-- 真在超级省电时功能不变：实测 `16:22:45 -> leave` / `16:22:48 screen off done`
-- 日志文案 `-> leave + screen off` 改为 `-> leave`（息屏可能被上面那道保险跳过）
-- README 新增 4.9（完整复盘 + 判据对照表），5.7 增第 10 条
-
-### v1.5（`versionCode 6` / 脚本 v14）
-
-- **新增：充电中电量 > 77% 自动退出超级省电 + 立刻息屏**（4.8）。
-  条件是「正在充电 + 仍处于超级省电 + 电量严格大于 77%」，充电期间每 30 秒复查；
-  为避免刚手动进入就被踢，还要求在超级省电里待满约 60 秒才动手
-- 电量门槛可配：`Prefs.EXIT_BATTERY_PCT`（默认 77），App 会写进 cfg 的 `exit_battery_pct=`
-- 插电瞬间无条件退出（规则一）行为**不变**
-- 充电中打开 App 不再一律跳过：电量 ≤ 77% 照常进入并一直保持，> 77% 才提示「无需进入」
-- 退出后息屏会轮询确认真的黑掉，吞键则补发一次；屏幕本来就黑则不动
-- 修：守护进程若在超级省电模式下启动，会把 `com.miui.securityadd`（超级省电桌面）
-  记成「桌面」，导致之后回桌面动作等不到前台切换、白等 0.6 秒才靠超时兜底；
-  改为动作发生时重新解析桌面包名
-- 设置页第二张卡片加了「满 77%」标签并重写说明，文档配图重拍
-
-### v1.4（`versionCode 5` / 脚本 v12）
-
-- **闲置判定时长改为 7 分 27 秒（447 秒）**，常量在 `Prefs.IDLE_TIMEOUT_SEC`，改一行就能调
-- 到点后**先回桌面默认主页面，确认落页之后再息屏**：`HOME` → 等桌面接手 → 再 `HOME`
-  → 等动画 → `SLEEP`，实测判定到黑屏 **0.72 秒**（`05.077 → 05.796`）
-- 动作执行期间用户碰屏幕就整段放弃，修掉「刚点开还没到时间就黑屏」
-- 息屏后轮询 `mWakefulness` 确认真的黑掉，系统吞键则补发一次，不再出现反复黑屏
-- **修一个会致命的老 bug**：闲置子进程常年阻塞在 `timeout N dd` 上，
-  `TERM` 要等前台命令结束才执行，最长残留一整个超时周期——这期间它还能息屏。
-  现在单独记录子进程 pid，清理一律 `kill -9`，新实例启动时先清残留
-- 设置页标签改为「7 分 27 秒」，文档、配图同步更新
-
-### v1.0 ~ v1.3（开发过程）
-
-- v1.0：打开即进入超级省电，命令可自定义
-- v1.2：加 Magisk `service.d` 守护进程，插电 1~8 秒自动退出超级省电；
-  图标改为喜庆红底 + 金色闪电，全界面铺满红底
-- v1.3：新增「闲置息屏」，用 evdev 阻塞读监控真实触屏
-
-## 十四、已知局限（没修好的就写没修好）
-
-### 14.1 投送暂停后再进非媒体 App（光遇等），电视不出声 —— v1.14 起自动重连
-
-**现象**：投屏在放音乐 → 暂停音乐 → 开光遇 → 电视和手机都没声，音量条明明是开着的；
-手动切一次「手机 → 电视」，游戏声才出来。
-
-**先更正一条错判（2026-12-10 的结论是错的）**：当时测到的「光遇往混音里送 −45 dB 数字静音」，
-其实是停在游戏开场公告页（右侧那个三角按钮**之前**）测的 —— 那一页本身就没有声音。
-真正点进遇境后再测，remote submix 电平是 **−25 ~ −35 dB**（有声音），
-同一时刻 WiFi 上行约 **300 kbps**，说明手机侧采集和上行都正常。
-
-**真正的卡点在电视那一端**：暂停音乐后，电视那边的播放器停在「没有会话」的状态
-（电视会退回时钟屏保），新的音频进来它不放；只有把整条投送会话拆掉重开，才会重新下发音频。
-所以「手动切一次输出」才有效 —— 它做的就是这个重建。
-
-**v1.14 的做法（闭环重连）**：模块照着手动切换的动作走一遍 MiLink 新投送栈 ——
-`DeviceManager.onSelectDevice(record, 4)` 先选本地（拆掉 mirror）→ 等 1.2 秒 → 再选电视（重建 mirror），
-日志里能看到 `rebridge -> local ret=0` / `rebridge -> remote ret=0`，投送 2 秒左右恢复。
-
-触发时机不是「游戏一起来就重连」，而是看**采集里到底还有没有信号**：
-
-1. 挂住 MiLink 采集用的那条 `AudioRecord.read(ByteBuffer,int)`，每块 PCM 算一次 RMS；
-2. 实测电平（16-bit PCM）：数字静音 / 会话断掉 **0 ~ 40**；光遇正常出声（遇境、夜景等安静场景）**200 ~ 900**；
-   音乐或热闹场景 **3000 ~ 11000** —— 所以判据只问「还有没有任何信号」，不追音量大小；
-3. 游戏（`USAGE_GAME`）在前台、采集在流动、且**连续 6 秒低于 RMS 80** → 重建一次投送；
-4. 一局游戏最多重试 3 次、两次之间至少隔 25 秒；信号一回来就自动收手，不再拆会话。
-
-这样「暂停音乐 → 进游戏」不需要手动切：模块在游戏音频真正断档的那几秒内自己重建，
-电视就开始放游戏声音（2026-12-11 真机复测：MusicFree 暂停 → 杀光遇 → 冷启动 → 点三角进遇境，
-日志出现 `game audio stuck (attempt 1)` 后重建，用户确认电视有声音，全程没有手动切换）。
-同一条判据也覆盖「播一段时间突然断回手机、两边都没声」的情况：电平掉到 80 以下 6 秒就重建。
-
-**为什么不是「重开采集」**：v1.13 试过的 `AudioRecord.stop()/start()`、AudioPolicy 注销重建
-都只动采集侧，电视那端的播放器状态没变，所以照旧没声；必须重建整条 mirror 会话。
-
-**仍然做不到的**：重连之后电视只放声音，屏幕上不会显示「正在播放」的封面
-（游戏没有媒体会话元数据），电视会停在时钟屏保 —— 这是电视端的行为，手机侧改不了。
-
-### 14.2 重连后电视只有声音、没有封面，会退回时钟屏保
-
-投送会话是在「没有媒体会话」的状态下重建的，电视拿不到 now-playing 信息（曲名、封面、进度），
-所以它按「无音源」处理，画面回到时钟屏保，声音照常走。
-
-对比：放 MusicFree 时电视会整屏显示专辑封面 —— 那是因为它有标准 `MediaSession` 元数据。
-游戏（光遇等）不提供这些元数据，手机侧没有东西可发，APK 层补不出来。
-要改只能在电视端（或 MiLink 的接收端）做，属于这次不碰的范围。
-
-### 14.3 电视端比手机晚 100~300 ms
-
-采集 → 编码 → 局域网 → 电视解码，这是 MiLink 的链路延迟，跟家里 WiFi 质量无关；
-APK 层改不了。想要零延迟只能走 USB / 蓝牙直连，那不在这个方案的范围内。
-
-## 十五、参考
+## 参考
 
 最初思路来自社区里的一个 Vector / Xposed 模块（通过注入 `system_server` 监听电量来写设置键）。
 该项目改为**普通 APK + root + 直接调用 PowerSaverProvider**，
 打开即触发，无需 Xposed、无需刷框架。
-
 
