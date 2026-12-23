@@ -28,7 +28,7 @@ object ChargeWatch {
      * 不一致时 App 会自动覆盖重装并重启守护进程——否则已安装的旧脚本永远不升级，
      * 会出现「APK 更新了但行为还是老样子」的诡异故障。
      */
-    const val SCRIPT_VERSION = "22"
+    const val SCRIPT_VERSION = "23"
 
     private const val PIDFILE = "/data/local/tmp/eps_charge_watch.pid"
 
@@ -50,6 +50,9 @@ object ChargeWatch {
 
     /** 飞行模式兜底 watcher 的 pid，停进程时一并强杀。 */
     private const val FLIGHTPIDFILE = "/data/local/tmp/eps_charge_watch.flight.pid"
+
+    /** 流量守护 watcher 的 pid，停进程时一并强杀。 */
+    private const val TRAFFICPIDFILE = "/data/local/tmp/eps_charge_watch.traffic.pid"
 
     private const val LOGFILE = "/data/local/tmp/eps_charge_watch.log"
 
@@ -112,12 +115,14 @@ object ChargeWatch {
         val silent = if (Prefs.resetSilent(ctx)) 1 else 0
         val nfc = if (Prefs.nfcBlockPopup(ctx)) 1 else 0
         val flight = if (Prefs.flightKeepRadios(ctx)) 1 else 0
+        val traffic = if (Prefs.trafficGuard(ctx)) 1 else 0
         return "charge=$charge\nidle=$idle\nidle_timeout=${Prefs.IDLE_TIMEOUT_SEC}" +
             "\nexit_battery_pct=${Prefs.EXIT_BATTERY_PCT}" +
             "\nreset_home=$reset\nreset_delay=${Prefs.RESET_HOME_DELAY_SEC}" +
             "\nreset_silent=$silent" +
             "\nnfc_block=$nfc" +
-            "\nflight_keep=$flight"
+            "\nflight_keep=$flight" +
+            "\ntraffic=$traffic"
     }
 
     /**
@@ -212,7 +217,7 @@ object ChargeWatch {
                 // 再 kill -9 两个子进程：闲置子进程阻塞在 dd 上，TERM 会被延后到超时那一刻；
             // 息屏归位子进程可能正卡在 7 秒倒计时里。留着它们就会出现
             // 「已经停了/换了配置，还会莫名黑屏、桌面还会自己翻页」。
-            "for f in $IDLEPIDFILE $RESETPIDFILE $FLIGHTPIDFILE; do " +
+            "for f in $IDLEPIDFILE $RESETPIDFILE $FLIGHTPIDFILE $TRAFFICPIDFILE; do " +
                 "if [ -f \$f ]; then c=\$(cat \$f 2>/dev/null); " +
                 "if [ -n \"\$c\" ] && kill -0 \$c 2>/dev/null; then kill -9 \$c 2>/dev/null; fi; fi; done; " +
                 "if [ -f $PIDFILE ]; then p=\$(cat $PIDFILE 2>/dev/null); " +
@@ -220,7 +225,7 @@ object ChargeWatch {
                 "kill \$p 2>/dev/null; " +
                 "i=0; while [ \$i -lt 20 ] && kill -0 \$p 2>/dev/null; do sleep 0.1; i=\$((i+1)); done; " +
                 "kill -9 \$p 2>/dev/null; fi; fi; " +
-                "rm -f $PIDFILE $IDLEPIDFILE $RESETPIDFILE $FLIGHTPIDFILE; echo __STOPPED__",
+                "rm -f $PIDFILE $IDLEPIDFILE $RESETPIDFILE $FLIGHTPIDFILE $TRAFFICPIDFILE; echo __STOPPED__",
             40
         )
     }
@@ -254,6 +259,22 @@ object ChargeWatch {
             20
         )
         return r.output.trim().ifEmpty { "(暂无日志)" }
+    }
+
+    /**
+     * 读流量守护的持久状态（轮次 / 已用字节 / 当前阶段）和最近一条 traffic 日志，
+     * 供设置页显示。只读，不修改。
+     */
+    fun trafficSummary(): String {
+        val r = RootShell.run(
+            "s=/data/local/tmp/eps_charge_watch.traffic.state; " +
+                "if [ -r \$s ]; then while IFS='=' read -r k v; do " +
+                "case \"\$k\" in round|used|episode|uoff|deadline) echo \"\$k=\$v\";; esac; " +
+                "done < \$s; fi; " +
+                "grep 'traffic:' $LOGFILE 2>/dev/null | tail -n1",
+            20
+        )
+        return r.output.trim()
     }
 
     /**

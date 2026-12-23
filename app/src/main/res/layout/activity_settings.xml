@@ -591,6 +591,77 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
+        <!-- 卡片八：流量守护 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_card"
+            android:elevation="6dp"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="流量守护"
+                    android:textColor="@color/text_dark"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_chip"
+                    android:paddingStart="7dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="7dp"
+                    android:paddingBottom="2dp"
+                    android:text="移动数据"
+                    android:textColor="@color/festive_red"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:lineSpacingExtra="3dp"
+                android:text="没有可用 WiFi（没连上，或连上但上不了网）持续 5 秒，自动打开飞行模式（只断 SIM，WiFi 和蓝牙保留）。你手动关飞行模式并让移动数据连上网后，第一轮给 120 秒；120 秒到点仍无可用 WiFi 会再次自动开飞行模式。第二次再手动关飞行模式并连上移动数据，本轮就不再自动限制。\n每次手动打开移动数据后从 0 累计，满 20 MB 立刻自动关闭移动数据（任何一轮都生效，优先级最高）；你手动重开就重新从 0 累计。连上有互联网的 WiFi 只清零两轮计数，不会自动关飞行模式或恢复 SIM。"
+                android:textColor="@color/text_body"
+                android:textSize="12sp" />
+
+            <CheckBox
+                android:id="@+id/cbTrafficGuard"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:buttonTint="@color/festive_red"
+                android:checked="true"
+                android:text="无可用 WiFi 自动飞行 · 移动数据满 20 MB 自动关"
+                android:textColor="@color/text_dark"
+                android:textSize="13sp"
+                app:buttonTint="@color/festive_red" />
+
+            <TextView
+                android:id="@+id/tvTrafficStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="monospace"
+                android:lineSpacingExtra="2dp"
+                android:text="状态：查询中…"
+                android:textColor="@color/text_body"
+                android:textSize="11sp" />
+        </LinearLayout>
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

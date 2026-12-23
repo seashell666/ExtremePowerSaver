@@ -5,9 +5,9 @@
 打开即执行，不用点按钮；全部动作走 root 调用 MIUI 自己的接口，效果和手动点完全一致。
 真机验证环境：小米 11（M2011K2C）/ Android 13 / MIUI 14（V14.0.10.0.TKBCNXM）/ Magisk。
 
-> **下载**：最新版 **v1.14**
-> [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.14) ·
-> [ExtremePowerSaver-v1.14.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.14/ExtremePowerSaver-v1.14.apk)
+> **下载**：最新版 **v1.15**
+> [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.15) ·
+> [ExtremePowerSaver-v1.15.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.15/ExtremePowerSaver-v1.15.apk)
 > （debug 签名，覆盖安装可直接升级）
 
 <p>
@@ -28,8 +28,21 @@
 | **闲置息屏** | 447 秒没有真实触屏 → 回默认主页并息屏；省电模式下不生效 | 附录 B · 第五章 |
 | **息屏归位主屏** | 在桌面非首页息屏，7 秒后静默翻回主屏，全程屏幕不亮 | 附录 B · 第六章 |
 | **投屏音频全量接管** | 音乐/抖音/游戏/提示音全部从电视出，音量键直接控电视，硬上限 40% | 附录 A |
+| **流量守护** | 没有可用 WiFi 自动开飞行模式；手动放行第一次给 120 秒、第二次不再限制；移动数据每次手动打开后满 20 MB 立刻关 | 本章下方 · v1.15 |
 | **屏蔽 NFC 刷卡弹窗** | 刷门禁不再弹整页「请靠近读卡器」，卡模拟本身不受影响 | 附录 B · 第八章 |
 | **卸载即自毁** | 卸掉 APK，守护脚本不会偷偷留在 `service.d` 里 | 附录 B · 第七章 |
+
+### 流量守护（v1.15）
+
+出门没 WiFi、又忘了关移动数据时，防止后台偷偷跑流量。规则按优先级从低到高：
+
+1. **没网自动飞行**：没有「有互联网的 WiFi」（没连上，或连上了但系统没验证通过）持续 5 秒，自动打开飞行模式。只断 SIM，不关 WiFi 和蓝牙；即使移动数据原本就是关的，也会开。
+2. **第一轮 120 秒**：你手动关掉飞行模式，并让移动数据真正连上网后，从那一刻起算 120 秒；到点仍没有可用 WiFi，会自动再开一次飞行模式。只关飞行模式、没开移动数据不计时。
+3. **第二轮放行**：再次手动关飞行模式并让移动数据连上网后，本轮不再自动开飞行模式。
+4. **清零**：只有连上「有互联网的 WiFi」才把两轮计数清零。清零时不会自动关飞行模式，也不会帮你恢复 SIM 信号。
+5. **20 MB 硬上限（最高优先级）**：每次手动打开移动数据后从 0 累计（蜂窝收 + 发），满 20 MB **立刻**关闭移动数据；你手动重开就重新从 0 累计，再满 20 MB 再关。任何一轮都受它管；如果 120 秒窗口内先被 20 MB 关掉数据，到 120 秒仍无可用 WiFi 照样开飞行模式。
+
+设置页「流量守护」卡片可以单独开关，并显示本次已用流量与当前轮次。
 
 ## 环境要求
 
@@ -62,7 +75,7 @@ adb shell su -c "pm install -r -t /data/local/tmp/eps.apk"
 1. **一个普通 APK**：点开就用 root 调 `content call` 调 MIUI 的 `PowerSaverProvider`，
    没有 Xposed 也能用（省电 / 充电 / 息屏 / NFC 都靠它和它装的脚本）。
 2. **一个 root 守护脚本**（`assets/eps_charge_watch.sh`，装到 `/data/adb/service.d`）：
-   轮询 sysfs 的电量与充电状态，负责插电退出、满 77% 退出、闲置息屏、息屏归位、NFC 屏蔽、卸载自毁。
+   轮询 sysfs 的电量与充电状态，负责插电退出、满 77% 退出、闲置息屏、息屏归位、NFC 屏蔽、流量守护、卸载自毁。
    放在 App 外面，所以超级省电冻结 App 也照样跑。
 3. **一个 Vector/Xposed 模块入口**（`EpsHook.kt`，注入 `com.milink.service`）：
    把 MiLink 的投送从「只送媒体」改成「全部音频」，接管音量键，并在投送卡住时自动重建会话。
@@ -77,6 +90,7 @@ adb shell su -c "pm install -r -t /data/local/tmp/eps.apk"
 - **无媒体会话 10 分钟必断投屏**：`runDownTimer()` 到点就把整条投送释放掉，游戏没有 MediaSession，所以必中。→ 附录 A · A.4
 - **建采集瞬间的静音抖动会把电视音量拉到 0**，听感是「突然两边都没声」。→ 附录 A · A.5
 - **卸载自毁的判据不能看 `/data/data`，也不能只信 `pm list packages`**，两者都会骗人。→ 附录 B · 第七章
+- **MIUI 的移动数据开关有三个键**：`mobile_data` / `mobile_data0` / `mobile_data1`。飞行模式开着时 `svc data enable` 只把后两个置 1、`mobile_data` 仍是 0，所以判断「移动数据是否开着」必须三个一起看；`svc data disable` 才能把三个都清 0。
 
 ## 已知局限
 
@@ -123,7 +137,17 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 
 ## 更新日志
 
-### v1.14（当前版本，`versionCode 15`）
+### v1.15（当前版本，`versionCode 16` / 脚本 v23）
+
+- **新增「流量守护」**（放在设置页「电视接管全部音频」之后，可单独开关）：
+  - 无可用 WiFi 持续 5 秒 → 自动开飞行模式（只断 SIM，WiFi/蓝牙保留）
+  - 手动关飞行模式 + 移动数据真正联网后，第一轮给 120 秒；到点仍无可用 WiFi 再次自动飞行
+  - 第二轮再手动放行后本轮不再自动限制；只有连上有互联网的 WiFi 才清零两轮计数
+  - 每次手动打开移动数据后从 0 累计，满 20 MB 立刻关闭移动数据（最高优先级，所有轮次生效）
+- 守护脚本新增流量状态文件 `/data/local/tmp/eps_charge_watch.traffic.state`，同一次开机内守护重启会恢复轮次与已用字节；重启手机作废
+- 设置页卡片显示当前轮次、本次移动数据用量和最近一条 `traffic:` 日志
+
+### v1.14（`versionCode 15`）
 
 - **修「暂停音乐后开游戏，电视和手机都没声」**：改成重建整条投送会话 ——
   `DeviceManager.onSelectDevice(record, 4)`：先选本地（拆 mirror）→ 1.2 秒 → 选电视（重建 mirror）

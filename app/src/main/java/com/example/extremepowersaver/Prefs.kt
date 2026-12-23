@@ -16,6 +16,7 @@ object Prefs {
     private const val KEY_NFC_BLOCK = "nfc_block_swipe_page"
     private const val KEY_FLIGHT_KEEP_RADIOS = "flight_keep_radios"
     private const val KEY_AUDIO_CAST_ALL = "audio_cast_all_apps"
+    private const val KEY_TRAFFIC_GUARD = "traffic_guard"
 
     /** 闲置多久判定为「没人在用」，单位秒。447 = 7 分 27 秒。改这里就能调整时长。 */
     const val IDLE_TIMEOUT_SEC = 447
@@ -190,9 +191,24 @@ object Prefs {
             .edit().putBoolean(KEY_AUDIO_CAST_ALL, v).apply()
     }
 
+    /**
+     * 流量守护：没有可用 WiFi（未连接，或连着但没互联网）时自动开飞行模式，
+     * 并在移动数据累计满 20 MB 时立刻关闭移动数据。
+     *
+     * true（默认）——由守护脚本执行；飞行模式只断 SIM，WiFi/蓝牙不受影响。
+     */
+    fun trafficGuard(ctx: Context): Boolean =
+        ctx.getSharedPreferences(SP, Context.MODE_PRIVATE)
+            .getBoolean(KEY_TRAFFIC_GUARD, true)
+
+    fun setTrafficGuard(ctx: Context, v: Boolean) {
+        ctx.getSharedPreferences(SP, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_TRAFFIC_GUARD, v).apply()
+    }
+
     /** 是否有任意一个守护功能处于开启状态（决定脚本要不要装）。 */
     fun anyWatchEnabled(ctx: Context): Boolean =
         autoExitOnCharge(ctx) || idleScreenOff(ctx) ||
             resetHomeOnScreenOff(ctx) || nfcBlockPopup(ctx) ||
-            flightKeepRadios(ctx)
+            flightKeepRadios(ctx) || trafficGuard(ctx)
 }

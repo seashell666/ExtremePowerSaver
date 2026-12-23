@@ -12,6 +12,11 @@
 #           卡模拟本身不受影响
 #  功能五 · 飞行模式只断 SIM（兜底）：开飞行模式时把被系统关掉的 WiFi/蓝牙
 #           按开之前的原状态恢复；与 Vector 的 system_server hook 互补
+#  功能六 · 流量守护：没有可用 WiFi（未连接 / 连了但没网）时自动开飞行模式；
+#           手动关飞行模式并让移动数据连上后给 120 秒，第一次 120 秒到点仍无网
+#           再次开飞行模式；第二次手动放行后本轮不再自动开。每次手动打开移动数据
+#           起累计满 20 MB 立即关闭移动数据（优先级最高）。连上有网 WiFi 只清零轮次，
+#           不自动关飞行模式、不恢复 SIM。
 #
 #  由 App 安装到 /data/adb/service.d/ ，开机由 Magisk 以 root 启动
 #  也可被 App 立即手动拉起
@@ -40,12 +45,14 @@
 export PATH=/system/bin:/system/xbin:/sbin:/data/adb/magisk:$PATH
 
 # 脚本版本：App 侧会比对，不一致就自动重装覆盖（否则老脚本永远不升级）
-EPS_SCRIPT_VERSION=22
+EPS_SCRIPT_VERSION=23
 
 PIDFILE=/data/local/tmp/eps_charge_watch.pid
 IDLEPIDFILE=/data/local/tmp/eps_charge_watch.idle.pid
 RESETPIDFILE=/data/local/tmp/eps_charge_watch.reset.pid
 FLIGHTPIDFILE=/data/local/tmp/eps_charge_watch.flight.pid
+TRAFFICPIDFILE=/data/local/tmp/eps_charge_watch.traffic.pid
+TRAFFIC_STATE=/data/local/tmp/eps_charge_watch.traffic.state
 SKIPFILE=/data/local/tmp/eps_charge_watch.reset.skip
 LOG=/data/local/tmp/eps_charge_watch.log
 CFG=/data/local/tmp/eps_charge_watch.cfg
@@ -75,7 +82,16 @@ ENABLE_IDLE=1
 ENABLE_RESET=1
 ENABLE_NFC=1
 ENABLE_FLIGHT=1
+ENABLE_TRAFFIC=1
 IDLE_TIMEOUT=447
+
+# ---- 流量守护参数 ----
+# 无可用 WiFi 需连续确认多久才判定为「真的没网」，避免 WiFi 切换瞬断误开飞行模式
+TRAFFIC_WIFI_GRACE=5
+# 手动关飞行模式 + 移动数据连上网后，第一轮允许用网的秒数（到点仍无网则再次开飞行模式）
+TRAFFIC_ROUND1_GRACE=120
+# 每次手动打开移动数据后的流量硬上限：20 MiB（收 + 发）
+TRAFFIC_QUOTA_BYTES=20971520
 
 # 息屏后多少秒把桌面翻回主页面。7 秒是用户定的：
 # 息屏后 7 秒内又亮屏，说明只是看一眼，保持原来的页面不动。
@@ -119,6 +135,8 @@ if [ -r "$CFG" ]; then
     case "$v" in 0|1) ENABLE_NFC=$v ;; esac
     v=$(sed -n 's/^flight_keep=//p' "$CFG" 2>/dev/null | head -n1)
     case "$v" in 0|1) ENABLE_FLIGHT=$v ;; esac
+    v=$(sed -n 's/^traffic=//p' "$CFG" 2>/dev/null | head -n1)
+    case "$v" in 0|1) ENABLE_TRAFFIC=$v ;; esac
 fi
 
 log() {
@@ -148,6 +166,7 @@ echo $$ > "$PIDFILE"
 IDLE_PID=""
 RESET_PID=""
 FLIGHT_PID=""
+TRAFFIC_PID=""
 
 # 清掉上一条命留下的子进程（idle / reset 共用）。
 #
@@ -171,6 +190,7 @@ kill_stale_child() {
 }
 kill_stale_child "$IDLEPIDFILE" idle
 kill_stale_child "$RESETPIDFILE" reset
+kill_stale_child "$TRAFFICPIDFILE" traffic
 
 # 上一条命可能正卡在静默翻页里。先撤掉背光压制开关，
 # 那个忙等循环下一轮就会退出，把背光还给系统。
@@ -199,7 +219,8 @@ cleanup() {
     kill_pid_tree "$IDLE_PID"
     kill_pid_tree "$RESET_PID"
     kill_pid_tree "$FLIGHT_PID"
-    rm -f "$IDLEPIDFILE" "$RESETPIDFILE" "$FLIGHTPIDFILE"
+    kill_pid_tree "$TRAFFIC_PID"
+    rm -f "$IDLEPIDFILE" "$RESETPIDFILE" "$FLIGHTPIDFILE" "$TRAFFICPIDFILE"
     exit 0
 }
 trap cleanup TERM INT HUP
@@ -986,6 +1007,400 @@ EOF
     done
 }
 
+# ---- 功能六：流量守护 ----
+#
+# 规则（2026-12-23 与用户对齐的最终版）：
+#   1. 没有「有互联网的 WiFi」（未连接，或连着但系统没验证通过）持续 5 秒：
+#      自动打开飞行模式（只断 SIM；WiFi/蓝牙保持由功能五的 hook + 兜底负责）。
+#   2. 用户手动关掉飞行模式并让移动数据真正连上网：
+#      - 第 1 轮：从移动数据连上网那一刻起给 120 秒；到点仍无可用 WiFi → 再次自动开飞行模式；
+#      - 第 2 轮：再次手动关飞行模式 + 移动数据连上网 → 本轮不再自动开飞行模式；
+#      - 只有连上「有互联网的 WiFi」才把两轮计数清零；此时不自动关飞行模式、不恢复 SIM。
+#   3. 20 MB 硬上限（优先级最高，任何一轮都生效）：
+#      每次手动打开移动数据后从 0 开始累计（蜂窝接口收 + 发），满 20 MiB 立刻关闭移动数据；
+#      用户手动重新打开后重新从 0 累计，再满 20 MB 再关。
+#   4. 120 秒窗口内先触发 20 MB 只关移动数据，120 秒到点仍无可用 WiFi 照样开飞行模式。
+#
+# 状态机只依赖下面几个输入：飞行模式开关、移动数据开关、WiFi 是否已验证联网、
+# 蜂窝是否已验证联网、蜂窝接口累计字节。测试时可替换命令路径（EPS_TG_* 环境变量）。
+
+TG_SETTINGS="${EPS_TG_SETTINGS:-/system/bin/settings}"
+TG_CMD="${EPS_TG_CMD:-/system/bin/cmd}"
+TG_SVC="${EPS_TG_SVC:-/system/bin/svc}"
+TG_DUMPSYS="${EPS_TG_DUMPSYS:-/system/bin/dumpsys}"
+TG_NETDEV="${EPS_TG_NETDEV:-/proc/net/dev}"
+TG_STATE="${EPS_TG_STATE:-$TRAFFIC_STATE}"
+TG_BOOTID_FILE="${EPS_TG_BOOTID_FILE:-/proc/sys/kernel/random/boot_id}"
+
+# 状态机变量（tg_state_load 会从 /data/local/tmp 恢复）
+TG_HAS_STATE=0
+TG_BOOT=""
+TG_ROUND=0          # 本轮无 WiFi 周期里已经用掉几次手动放行：0 / 1 / 2
+TG_EPISODE=0        # 是否处于「已确认无可用 WiFi」的周期
+TG_UOFF=0           # 用户是否已经手动关掉这次自动打开的飞行模式（等待移动数据）
+TG_DEADLINE=0       # 第一轮 120 秒宽限的截止时间（epoch 秒），0=没有倒计时
+TG_BAD_SINCE=0      # WiFi 开始不可用的时间，用于 5 秒防抖
+TG_USED=0           # 本次手动打开移动数据后累计的蜂窝字节
+TG_SAVED_USED=0
+TG_PREV_BYTES=0     # 上一次读到的蜂窝接口累计字节
+TG_PREV_MOB=0       # 上一次观察到的移动数据开关
+TG_LAST_AIR=0       # 上一次观察到的飞行模式
+TG_AIR=0
+TG_MOB=0
+TG_WIFI_OK=0
+TG_CELL_OK=0
+TG_BYTES=0
+TG_NOW=0
+TG_DIRTY=0
+
+tg_log() {
+    log "traffic: $*"
+}
+
+tg_reset_state() {
+    TG_ROUND=0
+    TG_EPISODE=0
+    TG_UOFF=0
+    TG_DEADLINE=0
+    TG_BAD_SINCE=0
+    TG_USED=0
+    TG_PREV_BYTES=0
+    TG_PREV_MOB=0
+    TG_LAST_AIR=0
+}
+
+tg_state_load() {
+    cur_boot=$(cat "$TG_BOOTID_FILE" 2>/dev/null | tr -d '\r\n')
+    TG_BOOT=${cur_boot:-unknown}
+    TG_HAS_STATE=0
+    tg_reset_state
+    [ -r "$TG_STATE" ] || return 0
+    s_boot=""
+    s_round=""
+    s_episode=""
+    s_uoff=""
+    s_deadline=""
+    s_bad=""
+    s_used=""
+    s_prev_bytes=""
+    s_prev_mob=""
+    s_last_air=""
+    while IFS='=' read -r k v; do
+        case "$k" in
+            boot) s_boot=$v ;;
+            round) s_round=$v ;;
+            episode) s_episode=$v ;;
+            uoff) s_uoff=$v ;;
+            deadline) s_deadline=$v ;;
+            bad_since) s_bad=$v ;;
+            used) s_used=$v ;;
+            prev_bytes) s_prev_bytes=$v ;;
+            prev_mob) s_prev_mob=$v ;;
+            last_air) s_last_air=$v ;;
+        esac
+    done < "$TG_STATE"
+    # 重启过手机就作废：轮次、20 MB 计数都重新开始
+    if [ "$s_boot" != "$TG_BOOT" ]; then
+        return 0
+    fi
+    TG_HAS_STATE=1
+    case "$s_round" in 0|1|2) TG_ROUND=$s_round ;; esac
+    case "$s_episode" in 0|1) TG_EPISODE=$s_episode ;; esac
+    case "$s_uoff" in 0|1) TG_UOFF=$s_uoff ;; esac
+    case "$s_used" in ''|*[!0-9]*) ;; *) TG_USED=$s_used ;; esac
+    case "$s_prev_bytes" in ''|*[!0-9]*) ;; *) TG_PREV_BYTES=$s_prev_bytes ;; esac
+    case "$s_prev_mob" in 0|1) TG_PREV_MOB=$s_prev_mob ;; esac
+    case "$s_last_air" in 0|1) TG_LAST_AIR=$s_last_air ;; esac
+    case "$s_deadline" in ''|*[!0-9]*) ;; *) TG_DEADLINE=$s_deadline ;; esac
+    case "$s_bad" in ''|*[!0-9]*) ;; *) TG_BAD_SINCE=$s_bad ;; esac
+    return 0
+}
+
+tg_state_save() {
+    tg_tmp="$TG_STATE.tmp"
+    {
+        printf 'boot=%s\n' "$TG_BOOT"
+        printf 'round=%s\n' "$TG_ROUND"
+        printf 'episode=%s\n' "$TG_EPISODE"
+        printf 'uoff=%s\n' "$TG_UOFF"
+        printf 'deadline=%s\n' "$TG_DEADLINE"
+        printf 'bad_since=%s\n' "$TG_BAD_SINCE"
+        printf 'used=%s\n' "$TG_USED"
+        printf 'prev_bytes=%s\n' "$TG_PREV_BYTES"
+        printf 'prev_mob=%s\n' "$TG_PREV_MOB"
+        printf 'last_air=%s\n' "$TG_LAST_AIR"
+    } > "$tg_tmp" 2>/dev/null && mv "$tg_tmp" "$TG_STATE" 2>/dev/null
+    TG_SAVED_USED=$TG_USED
+    TG_DIRTY=0
+}
+
+tg_read_settings() {
+    tg_vals=$("$TG_SETTINGS" list global 2>/dev/null)
+    tg_air=0
+    tg_mob=0
+    while IFS='=' read -r k v; do
+        case "$k" in
+            airplane_mode_on)
+                [ "$v" = "1" ] && tg_air=1
+                ;;
+            mobile_data|mobile_data0|mobile_data1)
+                [ "$v" = "1" ] && tg_mob=1
+                ;;
+        esac
+    done <<EOF
+$tg_vals
+EOF
+    TG_AIR=$tg_air
+    TG_MOB=$tg_mob
+}
+
+# 从 dumpsys connectivity 里只看 NetworkAgentInfo 行：
+#   ni{WIFI CONNECTED ...} + Transport WIFI + Capabilities 含 VALIDATED → 有互联网的 WiFi
+#   ni{CELLULAR CONNECTED ...} + Transport CELLULAR + VALIDATED → 移动数据真正连上网
+# 只读系统已有状态，不做任何主动探测（不会额外消耗流量）。
+tg_read_connectivity() {
+    tg_dump=$("$TG_DUMPSYS" connectivity 2>/dev/null)
+    tg_wifi=0
+    tg_cell=0
+    while IFS= read -r line; do
+        case "$line" in
+            *NetworkAgentInfo*Capabilities:*) ;;
+            *) continue ;;
+        esac
+        tg_caps=${line#*Capabilities: }
+        tg_caps=${tg_caps%% *}
+        case "&$tg_caps&" in
+            *"&VALIDATED&"*) ;;
+            *) continue ;;
+        esac
+        case "$line" in
+            *"ni{WIFI CONNECTED"*"Transports: WIFI"*) tg_wifi=1 ;;
+            *"ni{CELLULAR CONNECTED"*"Transports: CELLULAR"*) tg_cell=1 ;;
+        esac
+    done <<EOF
+$tg_dump
+EOF
+    TG_WIFI_OK=$tg_wifi
+    TG_CELL_OK=$tg_cell
+}
+
+# 读蜂窝接口累计字节（收 + 发）。用 shell 内建 read / set 解析，不 fork awk
+tg_read_net_bytes() {
+    TG_BYTES=0
+    [ -r "$TG_NETDEV" ] || return 0
+    while IFS= read -r tg_line; do
+        case "$tg_line" in
+            *:*) ;;
+            *) continue ;;
+        esac
+        tg_if=${tg_line%%:*}
+        set -- $tg_if
+        tg_if=${1:-}
+        case "$tg_if" in
+            rmnet_data*|ccmni*|pdp*) ;;
+            *) continue ;;
+        esac
+        tg_rest=${tg_line#*:}
+        set -- $tg_rest
+        tg_rx=${1:-0}
+        tg_tx=${9:-0}
+        case "$tg_rx" in ''|*[!0-9]*) tg_rx=0 ;; esac
+        case "$tg_tx" in ''|*[!0-9]*) tg_tx=0 ;; esac
+        TG_BYTES=$((TG_BYTES + tg_rx + tg_tx))
+    done < "$TG_NETDEV"
+}
+
+tg_airplane_on() {
+    "$TG_CMD" connectivity airplane-mode enable >/dev/null 2>&1
+    tg_log "airplane ON ($1) rc=$?"
+}
+
+tg_mobile_data_off() {
+    "$TG_SVC" data disable >/dev/null 2>&1
+    tg_log "mobile data OFF ($1) rc=$?"
+}
+
+# 20 MB 硬上限：只累计本次手动打开移动数据后的字节；到点立刻关数据。
+# 不管现在有没有 WiFi、第几轮、是否在 120 秒宽限里，只要移动数据在走流量就管。
+tg_quota_tick() {
+    [ "$TG_MOB" = "1" ] || return 0
+    tg_read_net_bytes
+    tg_delta=0
+    if [ "$TG_BYTES" -ge "$TG_PREV_BYTES" ]; then
+        tg_delta=$((TG_BYTES - TG_PREV_BYTES))
+    else
+        # 基带重置导致接口计数从头开始：把当前值当作新的一段
+        tg_delta=$TG_BYTES
+    fi
+    TG_PREV_BYTES=$TG_BYTES
+    if [ "$tg_delta" -gt 0 ]; then
+        TG_USED=$((TG_USED + tg_delta))
+    fi
+    if [ "$TG_USED" -ge "$TRAFFIC_QUOTA_BYTES" ]; then
+        tg_log "20MB quota reached (used=$TG_USED, limit=$TRAFFIC_QUOTA_BYTES)"
+        tg_mobile_data_off "20MB quota"
+        TG_MOB=0
+        TG_PREV_MOB=0
+        TG_USED=$TRAFFIC_QUOTA_BYTES
+        tg_state_save
+    fi
+}
+
+# 轮次 / 自动飞行模式状态机（每 2 秒跑一次即可，精度足够）
+# 调用前先更新好 TG_AIR / TG_MOB / TG_WIFI_OK / TG_CELL_OK / TG_NOW。
+tg_step() {
+    TG_DIRTY=0
+
+    # ---- 移动数据 0→1：新一轮 20 MB 计数从 0 开始 ----
+    if [ "$TG_MOB" = "1" ]; then
+        if [ "$TG_PREV_MOB" != "1" ]; then
+            TG_USED=0
+            tg_read_net_bytes
+            TG_PREV_BYTES=$TG_BYTES
+            TG_DIRTY=1
+            tg_log "mobile data enabled -> 20MB counter reset (base=$TG_PREV_BYTES)"
+        fi
+        TG_PREV_MOB=1
+    else
+        TG_PREV_MOB=0
+    fi
+
+    # ---- 连上「有互联网的 WiFi」：只清零两轮状态，不碰飞行模式 ----
+    if [ "$TG_WIFI_OK" = "1" ]; then
+        if [ "$TG_EPISODE" = "1" ] || [ "$TG_ROUND" != "0" ] || [ "$TG_UOFF" != "0" ] || [ "$TG_DEADLINE" != "0" ]; then
+            tg_log "working WiFi -> reset rounds (airplane stays $( [ "$TG_AIR" = "1" ] && echo ON || echo OFF ))"
+            TG_DIRTY=1
+        fi
+        TG_EPISODE=0
+        TG_ROUND=0
+        TG_UOFF=0
+        TG_DEADLINE=0
+        TG_BAD_SINCE=0
+        TG_LAST_AIR=$TG_AIR
+        return 0
+    fi
+
+    # ---- 没有可用 WiFi ----
+    if [ "$TG_EPISODE" != "1" ]; then
+        if [ "$TG_BAD_SINCE" = "0" ]; then
+            TG_BAD_SINCE=$TG_NOW
+            tg_log "no working WiFi -> confirm ${TRAFFIC_WIFI_GRACE}s"
+            TG_DIRTY=1
+        fi
+        if [ $((TG_NOW - TG_BAD_SINCE)) -lt "$TRAFFIC_WIFI_GRACE" ]; then
+            TG_LAST_AIR=$TG_AIR
+            return 0
+        fi
+        TG_EPISODE=1
+        TG_ROUND=0
+        TG_UOFF=0
+        TG_DEADLINE=0
+        tg_log "no working WiFi confirmed -> traffic guard episode"
+        if [ "$TG_AIR" != "1" ]; then
+            tg_airplane_on "no working WiFi"
+            TG_AIR=1
+        fi
+        TG_LAST_AIR=$TG_AIR
+        TG_DIRTY=1
+        return 0
+    fi
+
+    # 本周期内：看用户有没有手动关掉飞行模式（1→0）或重新打开（0→1）
+    if [ "$TG_LAST_AIR" = "1" ] && [ "$TG_AIR" = "0" ]; then
+        TG_UOFF=1
+        TG_DEADLINE=0
+        tg_log "user turned airplane OFF -> wait for mobile data online (round=$TG_ROUND)"
+        TG_DIRTY=1
+    elif [ "$TG_LAST_AIR" = "0" ] && [ "$TG_AIR" = "1" ]; then
+        TG_UOFF=0
+        TG_DEADLINE=0
+        tg_log "airplane ON -> guard active (round=$TG_ROUND)"
+        TG_DIRTY=1
+    fi
+
+    # 自动开的飞行模式被系统/别的东西关掉了（不是用户操作）：补开
+    if [ "$TG_UOFF" != "1" ] && [ "$TG_AIR" != "1" ]; then
+        tg_airplane_on "re-assert"
+        TG_AIR=1
+        TG_DIRTY=1
+    fi
+
+    # 用户已手动关飞行模式：等移动数据真正连上网才进入倒计时 / 第二轮
+    if [ "$TG_UOFF" = "1" ] && [ "$TG_AIR" = "0" ] && [ "$TG_MOB" = "1" ] && [ "$TG_CELL_OK" = "1" ]; then
+        if [ "$TG_ROUND" = "0" ] && [ "$TG_DEADLINE" = "0" ]; then
+            TG_ROUND=1
+            TG_DEADLINE=$((TG_NOW + TRAFFIC_ROUND1_GRACE))
+            tg_log "round 1: mobile data online -> ${TRAFFIC_ROUND1_GRACE}s grace (deadline=$TG_DEADLINE)"
+            TG_DIRTY=1
+        elif [ "$TG_ROUND" = "1" ] && [ "$TG_DEADLINE" = "0" ]; then
+            TG_ROUND=2
+            tg_log "round 2: mobile data online -> no more auto airplane until working WiFi returns"
+            TG_DIRTY=1
+        fi
+    fi
+
+    # 第一轮 120 秒到点：仍无可用 WiFi → 再次开飞行模式
+    if [ "$TG_DEADLINE" -gt 0 ] && [ "$TG_NOW" -ge "$TG_DEADLINE" ] && [ "$TG_UOFF" = "1" ]; then
+        tg_log "round 1: ${TRAFFIC_ROUND1_GRACE}s grace expired -> airplane ON again"
+        tg_airplane_on "round1 grace expired"
+        TG_AIR=1
+        TG_UOFF=0
+        TG_DEADLINE=0
+        TG_DIRTY=1
+    fi
+
+    TG_LAST_AIR=$TG_AIR
+    return 0
+}
+
+traffic_watch() {
+    tg_state_load
+    tg_read_settings
+    tg_read_connectivity
+    tg_read_net_bytes
+    if [ "$TG_HAS_STATE" = "1" ]; then
+        # 同一开机周期内重启守护：保留轮次和 20 MB 已用量；字节基准沿用存档
+        tg_log "state restored round=$TG_ROUND episode=$TG_EPISODE used=$TG_USED prev_mob=$TG_PREV_MOB"
+    else
+        TG_PREV_MOB=$TG_MOB
+        TG_PREV_BYTES=$TG_BYTES
+        TG_LAST_AIR=$TG_AIR
+        TG_USED=0
+    fi
+    TG_SAVED_USED=$TG_USED
+    tg_state_save
+    tg_log "watcher started (traffic guard, quota=${TRAFFIC_QUOTA_BYTES}B, round1=${TRAFFIC_ROUND1_GRACE}s)"
+
+    heavy_in=0
+    while true; do
+        # 移动数据开着时每 0.25 秒看一次字节数：满 20 MB 立刻关
+        if [ "$TG_MOB" = "1" ]; then
+            tg_quota_tick
+        fi
+        heavy_in=$((heavy_in + 1))
+        if [ "$heavy_in" -ge 8 ]; then
+            heavy_in=0
+            tg_read_settings
+            tg_read_connectivity
+            TG_NOW=$(date +%s)
+            tg_step
+            if [ "$TG_DIRTY" = "1" ]; then
+                tg_state_save
+            elif [ "$TG_USED" != "$TG_SAVED_USED" ]; then
+                tg_state_save
+            fi
+        fi
+        # 轮询节奏：移动数据开着或没有 WiFi 时 0.25s 一 tick（2 秒一次完整状态检查）
+        # 其余空闲时放慢到 2 秒一 tick，省电。
+        if [ "$TG_MOB" = "1" ] || [ "$TG_WIFI_OK" != "1" ]; then
+            sleep 0.25
+        else
+            sleep 2
+            heavy_in=8
+        fi
+    done
+}
+
 # ---- 功能一：充电自动退出 ----
 charge_loop() {
     prev=""
@@ -1069,7 +1484,7 @@ app_installed || self_destruct
 
 if [ "$ENABLE_CHARGE" != "1" ] && [ "$ENABLE_IDLE" != "1" ] && \
    [ "$ENABLE_RESET" != "1" ] && [ "$ENABLE_NFC" != "1" ] && \
-   [ "$ENABLE_FLIGHT" != "1" ]; then
+   [ "$ENABLE_FLIGHT" != "1" ] && [ "$ENABLE_TRAFFIC" != "1" ]; then
     log "all features disabled, exiting"
     rm -f "$PIDFILE"
     exit 0
@@ -1079,12 +1494,18 @@ fi
 # 主循环每 60 秒会重试，直到标记落上为止。
 apply_nfc_block
 
-log "features: charge=$ENABLE_CHARGE idle=$ENABLE_IDLE timeout=${IDLE_TIMEOUT}s exit_pct=${EXIT_BATTERY_PCT}% reset=$ENABLE_RESET/${RESET_DELAY}s silent=$RESET_SILENT nfc_block=$ENABLE_NFC flight_keep=$ENABLE_FLIGHT"
+log "features: charge=$ENABLE_CHARGE idle=$ENABLE_IDLE timeout=${IDLE_TIMEOUT}s exit_pct=${EXIT_BATTERY_PCT}% reset=$ENABLE_RESET/${RESET_DELAY}s silent=$RESET_SILENT nfc_block=$ENABLE_NFC flight_keep=$ENABLE_FLIGHT traffic_guard=$ENABLE_TRAFFIC"
 
 if [ "$ENABLE_FLIGHT" = "1" ]; then
     flight_watch &
     FLIGHT_PID=$!
     echo $FLIGHT_PID > "$FLIGHTPIDFILE"
+fi
+
+if [ "$ENABLE_TRAFFIC" = "1" ]; then
+    traffic_watch &
+    TRAFFIC_PID=$!
+    echo $TRAFFIC_PID > "$TRAFFICPIDFILE"
 fi
 
 if [ "$ENABLE_IDLE" = "1" ]; then

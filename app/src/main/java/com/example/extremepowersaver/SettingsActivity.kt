@@ -30,9 +30,11 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var cbNfcBlock: CheckBox
     private lateinit var cbFlightKeep: CheckBox
     private lateinit var cbAudioAll: CheckBox
+    private lateinit var cbTrafficGuard: CheckBox
     private lateinit var tvWatchStatus: TextView
     private lateinit var tvFlightStatus: TextView
     private lateinit var tvAudioStatus: TextView
+    private lateinit var tvTrafficStatus: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,9 +50,11 @@ class SettingsActivity : AppCompatActivity() {
         cbNfcBlock = findViewById(R.id.cbNfcBlock)
         cbFlightKeep = findViewById(R.id.cbFlightKeep)
         cbAudioAll = findViewById(R.id.cbAudioAll)
+        cbTrafficGuard = findViewById(R.id.cbTrafficGuard)
         tvWatchStatus = findViewById(R.id.tvWatchStatus)
         tvFlightStatus = findViewById(R.id.tvFlightStatus)
         tvAudioStatus = findViewById(R.id.tvAudioStatus)
+        tvTrafficStatus = findViewById(R.id.tvTrafficStatus)
 
         editCommand.setText(Prefs.command(this))
         cbToast.isChecked = Prefs.showToast(this)
@@ -63,6 +67,7 @@ class SettingsActivity : AppCompatActivity() {
         cbNfcBlock.isChecked = Prefs.nfcBlockPopup(this)
         cbFlightKeep.isChecked = Prefs.flightKeepRadios(this)
         cbAudioAll.isChecked = Prefs.audioCastAllApps(this)
+        cbTrafficGuard.isChecked = Prefs.trafficGuard(this)
         cbResetSilent.isEnabled = cbReset.isChecked
         cbAutoExit.setOnCheckedChangeListener { _, checked ->
             Prefs.setAutoExitOnCharge(this, checked)
@@ -96,6 +101,11 @@ class SettingsActivity : AppCompatActivity() {
             Prefs.setAudioCastAllApps(this, checked)
             // 音频功能不依赖守护脚本；切换后重启 MiLink 让捕获规则立即重建
             applyFeatureSettings(restartAudio = true)
+        }
+        cbTrafficGuard.setOnCheckedChangeListener { _, checked ->
+            Prefs.setTrafficGuard(this, checked)
+            // 流量守护跑在 root 守护脚本里，切换后重写 cfg 并重启守护进程
+            applyWatch()
         }
         refreshWatchStatus()
         refreshFeatureStatus()
@@ -142,6 +152,7 @@ class SettingsActivity : AppCompatActivity() {
         cbResetSilent.isEnabled = false
         cbNfcBlock.isEnabled = false
         cbFlightKeep.isEnabled = false
+        cbTrafficGuard.isEnabled = false
         tvWatchStatus.text = "正在应用设置…"
 
         executor.execute {
@@ -153,6 +164,7 @@ class SettingsActivity : AppCompatActivity() {
                 cbResetSilent.isEnabled = cbReset.isChecked
                 cbNfcBlock.isEnabled = true
                 cbFlightKeep.isEnabled = true
+                cbTrafficGuard.isEnabled = true
                 if (!ok) Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 refreshWatchStatus()
             }
@@ -219,10 +231,13 @@ class SettingsActivity : AppCompatActivity() {
     private fun refreshFeatureStatus() {
         tvFlightStatus.text = "状态：查询中…"
         tvAudioStatus.text = "状态：查询中…"
+        tvTrafficStatus.text = "状态：查询中…"
         executor.execute {
             val flight = EpsFeatures.readFlightState(this)
             val module = EpsFeatures.moduleState()
             val audioOn = Prefs.audioCastAllApps(this)
+            val trafficOn = Prefs.trafficGuard(this)
+            val trafficRaw = ChargeWatch.trafficSummary()
             main.post {
                 tvFlightStatus.text = buildString {
                     append("状态：飞行模式")
@@ -256,6 +271,35 @@ class SettingsActivity : AppCompatActivity() {
                         append("\n音量键：手机音量条 = 电视音量")
                     }
                     append("\n在状态栏媒体卡选择「电视」后生效")
+                }
+                tvTrafficStatus.text = buildString {
+                    if (!trafficOn) {
+                        append("状态：已关闭")
+                    } else {
+                        append("状态：已开启")
+                        val kv = HashMap<String, String>()
+                        var lastLog = ""
+                        trafficRaw.lineSequence().forEach { raw ->
+                            val line = raw.trim()
+                            val logAt = line.indexOf("traffic:")
+                            if (logAt >= 0) {
+                                lastLog = line.substring(logAt)
+                            } else if (line.contains("=")) {
+                                val i = line.indexOf('=')
+                                kv[line.substring(0, i)] = line.substring(i + 1)
+                            }
+                        }
+                        val used = kv["used"]?.toLongOrNull() ?: 0L
+                        val round = kv["round"]?.toIntOrNull() ?: 0
+                        val deadline = kv["deadline"]?.toLongOrNull() ?: 0L
+                        append("\n本次移动数据：")
+                        append(String.format("%.2f", used / 1048576.0))
+                        append(" MB / 20 MB · 轮次 ")
+                        append(round)
+                        append("/2")
+                        if (deadline > 0) append(" · 第一轮 120 秒倒计时中")
+                        if (lastLog.isNotEmpty()) append("\n最近：").append(lastLog.removePrefix("traffic:").trim())
+                    }
                 }
             }
         }
