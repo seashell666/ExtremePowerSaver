@@ -5,9 +5,9 @@
 打开即执行，不用点按钮；全部动作走 root 调用 MIUI 自己的接口，效果和手动点完全一致。
 真机验证环境：小米 11（M2011K2C）/ Android 13 / MIUI 14（V14.0.10.0.TKBCNXM）/ Magisk。
 
-> **下载**：最新版 **v1.16**
-> [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.16) ·
-> [ExtremePowerSaver-v1.16.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.16/ExtremePowerSaver-v1.16.apk)
+> **下载**：最新版 **v1.17**
+> [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.17) ·
+> [ExtremePowerSaver-v1.17.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.17/ExtremePowerSaver-v1.17.apk)
 > （debug 签名，覆盖安装可直接升级）
 
 <p>
@@ -137,7 +137,13 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 
 ## 更新日志
 
-### v1.16（当前版本，`versionCode 17` / 脚本 v23）
+### v1.17（当前版本，`versionCode 18` / 脚本 v23）
+
+- **修设置页顶部红色色差 / 硬接缝**：页面改为全屏绘制，红底渐变一直铺到状态栏下方，状态栏和导航栏透明并关闭系统对比度蒙层；页面内容仍按状态栏高度下移，位置不变
+- **修加载瞬间整片大红跳色**：新增 `bg_settings_loading` 加载底色（红底渐变 + 与页面一致的顶部径向高光），设置页独立主题 `Theme.EPS.Settings` 使用它作为窗口背景与 WebView 初始背景，加载态 / 进入后三处底色统一
+- 页面顶部自适应状态栏与手势条高度（CSS 变量注入）；键盘弹出时 WebView 底边自动抬到键盘上方，命令输入不被遮挡
+
+### v1.16（`versionCode 17` / 脚本 v23）
 
 - **设置页整体换新**（对齐界面原型 v9）：红底 + 清透暖白玻璃卡片，右上角「说明 · 日志」淡玻璃小胶囊（位于 EXTREME POWER SAVER 与 超级省电 之间）
 - **「全部功能」总控改为 3D 凸面玻璃管滑块**：管内注满清水、无空气层，WebGL 三波段折射；红玛瑙胶囊珠左右拖动即可一键打开 / 一键关闭全部 7 项功能，右上角显示「n / 7 已开启」或「已全部关闭」
