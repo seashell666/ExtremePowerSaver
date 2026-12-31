@@ -5,9 +5,9 @@
 打开即执行，不用点按钮；全部动作走 root 调用 MIUI 自己的接口，效果和手动点完全一致。
 真机验证环境：小米 11（M2011K2C）/ Android 13 / MIUI 14（V14.0.10.0.TKBCNXM）/ Magisk。
 
-> **下载**：最新版 **v1.15**
-> [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.15) ·
-> [ExtremePowerSaver-v1.15.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.15/ExtremePowerSaver-v1.15.apk)
+> **下载**：最新版 **v1.16**
+> [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.16) ·
+> [ExtremePowerSaver-v1.16.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.16/ExtremePowerSaver-v1.16.apk)
 > （debug 签名，覆盖安装可直接升级）
 
 <p>
@@ -137,7 +137,16 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 
 ## 更新日志
 
-### v1.15（当前版本，`versionCode 16` / 脚本 v23）
+### v1.16（当前版本，`versionCode 17` / 脚本 v23）
+
+- **设置页整体换新**（对齐界面原型 v9）：红底 + 清透暖白玻璃卡片，右上角「说明 · 日志」淡玻璃小胶囊（位于 EXTREME POWER SAVER 与 超级省电 之间）
+- **「全部功能」总控改为 3D 凸面玻璃管滑块**：管内注满清水、无空气层，WebGL 三波段折射；红玛瑙胶囊珠左右拖动即可一键打开 / 一键关闭全部 7 项功能，右上角显示「n / 7 已开启」或「已全部关闭」
+- **7 项功能改为开关行**：图标 + 徽标 + 一句话说明；点按任意功能行直达对应「功能说明」段落
+- **「说明 · 日志」底部弹层**：功能说明 / 运行日志两个分页；日志只在打开时按需读取（守护脚本状态、Vector 状态、飞行与流量状态、最近守护日志、操作记录），关闭即停，不后台常驻
+- **命令设置卡片改版**：进入 / 退出超级省电预设、多行命令输入、执行后弹出提示、立即测试（真实 root 执行并写入运行日志）、保存
+- 设置页以 WebView 承载与原型同一份页面，开关、命令、测试、日志全部通过 JS 桥接回原有 `Prefs / ChargeWatch / EpsFeatures / RootShell`，功能行为不变
+
+### v1.15（`versionCode 16` / 脚本 v23）
 
 - **新增「流量守护」**（放在设置页「电视接管全部音频」之后，可单独开关）：
   - 无可用 WiFi 持续 5 秒 → 自动开飞行模式（只断 SIM，WiFi/蓝牙保留）
