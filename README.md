@@ -5,9 +5,9 @@
 打开即执行，不用点按钮；全部动作走 root 调用 MIUI 自己的接口，效果和手动点完全一致。
 真机验证环境：小米 11（M2011K2C）/ Android 13 / MIUI 14（V14.0.10.0.TKBCNXM）/ Magisk。
 
-> **下载**：最新版 **v1.18**
-> [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.18) ·
-> [ExtremePowerSaver-v1.18.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.18/ExtremePowerSaver-v1.18.apk)
+> **下载**：最新版 **v1.19**
+> [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.19) ·
+> [ExtremePowerSaver-v1.19.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.19/ExtremePowerSaver-v1.19.apk)
 > （debug 签名，覆盖安装可直接升级）
 
 <p>
@@ -137,7 +137,15 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 
 ## 更新日志
 
-### v1.18（当前版本，`versionCode 19` / 脚本 v23）
+### v1.19（当前版本，`versionCode 20` / 脚本 v23）
+
+- **界面回到纯红大底**：设置页底色统一 `#D81E06`，去掉渐变与径向高光；加载底色和 Splash 主题也改为同色纯红，状态栏与页面顶部无缝
+- **纯红图标**：7 个功能图标与命令图标去掉磨砂 / 橙红渐变，统一为与大底一致的纯红
+- **对称大红胶囊总控**：滑块胶囊约占玻璃管内宽一半、左右对称；左侧「一键关闭」全关，右侧「一键打开」全开；整条玻璃管任意位置可点切换，拖动仍可用
+- **点功能行直达说明**：打开「说明与日志」直接跳到对应条目，取消平滑滚动与延时，首帧到位
+- 真机冷启动 30fps 录屏逐帧检查无黑帧、顶部取色连续；总控点按、拖拽与说明直达均已实测
+
+### v1.18（`versionCode 19` / 脚本 v23）
 
 - **修设置页启动黑屏**：WebView 初始背景改为透明，透出窗口的加载底色，避免 WebView 原生渲染层在首帧前盖出不透明黑底（v1.17 会红 → 淡出 → 黑屏约 0.4 秒 → 再出界面）
 - **加载底色与页面像素一致**：`bg_settings_loading` 改为按页面 `.app-bg` CSS 公式生成的 540×1200 位图（红底四段渐变 + 椭圆径向白色高光 + 底部暗化）；`html,body` 移动端底色也改成同一渐变，消除早期暗红闪一下
