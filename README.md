@@ -5,9 +5,9 @@
 打开即执行，不用点按钮；全部动作走 root 调用 MIUI 自己的接口，效果和手动点完全一致。
 真机验证环境：小米 11（M2011K2C）/ Android 13 / MIUI 14（V14.0.10.0.TKBCNXM）/ Magisk。
 
-> **下载**：最新版 **v1.17**
-> [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.17) ·
-> [ExtremePowerSaver-v1.17.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.17/ExtremePowerSaver-v1.17.apk)
+> **下载**：最新版 **v1.18**
+> [Release 说明](https://github.com/seashell666/ExtremePowerSaver/releases/tag/v1.18) ·
+> [ExtremePowerSaver-v1.18.apk](https://github.com/seashell666/ExtremePowerSaver/releases/download/v1.18/ExtremePowerSaver-v1.18.apk)
 > （debug 签名，覆盖安装可直接升级）
 
 <p>
@@ -137,7 +137,13 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 
 ## 更新日志
 
-### v1.17（当前版本，`versionCode 18` / 脚本 v23）
+### v1.18（当前版本，`versionCode 19` / 脚本 v23）
+
+- **修设置页启动黑屏**：WebView 初始背景改为透明，透出窗口的加载底色，避免 WebView 原生渲染层在首帧前盖出不透明黑底（v1.17 会红 → 淡出 → 黑屏约 0.4 秒 → 再出界面）
+- **加载底色与页面像素一致**：`bg_settings_loading` 改为按页面 `.app-bg` CSS 公式生成的 540×1200 位图（红底四段渐变 + 椭圆径向白色高光 + 底部暗化）；`html,body` 移动端底色也改成同一渐变，消除早期暗红闪一下
+- 真机录屏逐帧验证：连续两次快捷方式启动均无纯黑帧、无暗红跳变，红底连续保持到内容入场；状态栏边界取色仍连续
+
+### v1.17（`versionCode 18` / 脚本 v23）
 
 - **修设置页顶部红色色差 / 硬接缝**：页面改为全屏绘制，红底渐变一直铺到状态栏下方，状态栏和导航栏透明并关闭系统对比度蒙层；页面内容仍按状态栏高度下移，位置不变
 - **修加载瞬间整片大红跳色**：新增 `bg_settings_loading` 加载底色（红底渐变 + 与页面一致的顶部径向高光），设置页独立主题 `Theme.EPS.Settings` 使用它作为窗口背景与 WebView 初始背景，加载态 / 进入后三处底色统一
